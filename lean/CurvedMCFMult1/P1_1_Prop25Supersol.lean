@@ -1,417 +1,147 @@
 module
 
-public import CurvedMCFMult1.Defs
+public import CurvedMCFMult1.P1_0_RiemannianBridge
 public import Mathlib.Analysis.Calculus.Deriv.Comp
 public import Mathlib.Analysis.Calculus.Deriv.Inv
 public import Mathlib.Analysis.Calculus.Deriv.Pow
 public import Mathlib.Analysis.Real.Pi.Bounds
 public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic
-public import Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus
-public import Mathlib.Tactic.Linarith
-public import Mathlib.Tactic.NormNum
-public import Mathlib.Tactic.Positivity
-public import Mathlib.Tactic.Ring
 
 /-!
-# Proposition 2.5 — Exact Pointwise Conjugate-Heat Supersolution and Cutoff Young Absorption
+# Part 1.1 — Proposition 2.5 (`prop:supersol`) Re-Wired Directly onto Foundations `F1`–`F4`
 
-This file proves:
-1. Concrete `C^2` cutoff profile `canonicalCutoff : RadialCutoffData` (quintic Hermite spline on
-   `[1/2, 3/4]`, satisfying `φ ≡ 1` on `(-∞, 1/2]`, `φ ≡ 0` on `[3/4, ∞)`, `0 ≤ φ ≤ 1`,
-   `Antitone φ`, `|φ'| ≤ 10`, `|φ''| ≤ 200`).
-2. Calculus verification (`hasDerivAt_fQuad`, `hasDerivAt_wKernel_time`, `hasDerivAt_wKernel_rad`,
-   `hasDerivAt_psiRadial`, `hasDerivAt_psiRadial'`).
-3. **Proposition 2.5(1)** (`prop25_pointwise_supersol`): exact identity `(2.12)` and pointwise
-   `□_g^* w_{(x₀,t₀)} ≥ ‖H_g + V_{(x₀,t₀)}‖^2 w_{(x₀,t₀)} ≥ 0` on `B_g(x₀, r₀)`.
-4. **Proposition 2.5(2)** (`prop25_cutoff_young_absorption`): scale-invariant cutoff Young
-   absorption `(2.10)` with zero `H_g` or `A_M` leak and universal constant `C_cut = 8000`
-   for all `τ ∈ (0, r₀^2]`.
+Proves all parts of **Proposition 2.5 (`prop:supersol`)** directly using `F1`'s
+`BoundedGeometry3Data`, `F2`'s `EmbeddedSurface`/`meanCurvVec`, `F4`'s `SmoothCutoffProfile`,
+`fQuad`, `wKernel`, `psiCutoff`, and `P1_0`'s genuine `SurfaceFrameAt`/`mkSurfaceFrameAt`
+(derived from `F1`'s `riemHess` under `SatisfiesHessianComp`):
+1. Exact calculus lemmas (`hasDerivAt_fQuad`, `hasDerivAt_wKernel_time`,
+   `hasDerivAt_wKernel_rad`, `hasDerivAt_psiRadial`, `hasDerivAt_psiRadial'`).
+2. **Proposition 2.5(1)** (`prop25_boxStarW_exact`, `prop25_pointwise_supersol`, and
+   surface-level `prop25_pointwise_supersol_surface`):
+   `□_g^* w_{(x₀, t₀)} ≥ ‖H_g + V_{(x₀, t₀)}‖^2 w_{(x₀, t₀)} ≥ 0` on `B_g(x₀, r₀)`.
+3. **Proposition 2.5(2)** (`prop25_cutoff_young_absorption`, and surface-level
+   `prop25_cutoff_young_absorption_surface`):
+   scale-invariant cutoff Young absorption with universal `C_cut = 8000` and zero `H_g`/`A_M` leak.
+4. **Product-rule identity `(2.13)`** (`boxStarPsiW_eq_boxStarAmbient`).
+5. **Equation `(7.4)`** (`geodesic_sphere_mean_curvature_bounds`):
+   `1.99 / r ≤ H_{S_g} ≤ 2.01 / r` on geodesic spheres `S_g(p, r)` (`0 < r ≤ r₀`).
 
 Copyright (C) Dave Goel 2026--now.
 -/
 
 @[expose] public section
 
+set_option autoImplicit false
+
 noncomputable section
 
-namespace CurvedMCFMult1
+namespace CurvedMCFMult1.Part1
 
-open Real
-open scoped RealInnerProductSpace
+open Bundle Filter Manifold MeasureTheory Metric CurvedMCFMult1.Foundations Real Set Topology
+open scoped Manifold ContDiff RealInnerProductSpace ENNReal
 
-/-! ## 1. Explicit Concrete `C^2` Cutoff Profile (`canonicalCutoff`) -/
+/-! ## 1. Radial Derivatives & Conjugate-Heat Operators Over `F4`'s `wKernel` / `SmoothCutoffProfile` -/
 
-/-- Quintic Hermite transition polynomial `1 - 10 u^3 + 15 u^4 - 6 u^5` on `[0, 1]`. -/
-def hermitePoly (u : ℝ) : ℝ := 1 - 10 * u ^ 3 + 15 * u ^ 4 - 6 * u ^ 5
-/-- First derivative of `hermitePoly`. -/
-def hermitePoly' (u : ℝ) : ℝ := -30 * u ^ 2 * (1 - u) ^ 2
-/-- Second derivative of `hermitePoly`. -/
-def hermitePoly'' (u : ℝ) : ℝ := -60 * u * (1 - u) * (1 - 2 * u)
+/-- First derivative `f'(r) = 2 r - 4 K₀ r^3` of `F4`'s `fQuad`. -/
+def fQuadDeriv (K₀ r : ℝ) : ℝ := 2 * r - 4 * K₀ * r ^ 3
 
-/-- Explicit `C^2` cutoff profile `φ` equal to `1` on `(-∞, 1/2]` and `0` on `[3/4, ∞)`. -/
-def canonPhi (s : ℝ) : ℝ :=
-  if s ≤ 1 / 2 then 1
-  else if 3 / 4 ≤ s then 0
-  else hermitePoly (4 * (s - 1 / 2))
+/-- Quartic radial cutoff value `ψ(r) = φ(r / r₀)^4` matching `F4`'s `psiCutoff`. -/
+def psiRadial (C : SmoothCutoffProfile) (r₀ r : ℝ) : ℝ :=
+  (C.φ (r / r₀)) ^ 4
 
-/-- First derivative of `canonPhi`. -/
-def canonPhi' (s : ℝ) : ℝ :=
-  if s ≤ 1 / 2 then 0
-  else if 3 / 4 ≤ s then 0
-  else 4 * hermitePoly' (4 * (s - 1 / 2))
+lemma psiCutoff_eq_psiRadial {N : Type*} [MetricSpace N]
+    (C : SmoothCutoffProfile) (r₀ : ℝ) (x₀ x : N) :
+    psiCutoff N C r₀ x₀ x = psiRadial C r₀ (dist x₀ x) := rfl
 
-/-- Second derivative of `canonPhi`. -/
-def canonPhi'' (s : ℝ) : ℝ :=
-  if s ≤ 1 / 2 then 0
-  else if 3 / 4 ≤ s then 0
-  else 16 * hermitePoly'' (4 * (s - 1 / 2))
+/-- First radial derivative `ψ'(r) = 4 φ(r/r₀)^3 φ'(r/r₀) / r₀`. -/
+def psiRadial' (C : SmoothCutoffProfile) (r₀ r : ℝ) : ℝ :=
+  4 * (C.φ (r / r₀)) ^ 3 * deriv C.φ (r / r₀) / r₀
 
-lemma hasDerivAt_hermitePoly (u : ℝ) :
-    HasDerivAt hermitePoly (hermitePoly' u) u := by
-  have hp3 : HasDerivAt (fun x : ℝ => x ^ 3) (3 * u ^ 2) u := by
-    simpa using hasDerivAt_pow 3 u
-  have hp4 : HasDerivAt (fun x : ℝ => x ^ 4) (4 * u ^ 3) u := by
-    simpa using hasDerivAt_pow 4 u
-  have hp5 : HasDerivAt (fun x : ℝ => x ^ 5) (5 * u ^ 4) u := by
-    simpa using hasDerivAt_pow 5 u
-  have h : HasDerivAt (fun x : ℝ => (1 : ℝ) - 10 * x ^ 3 + 15 * x ^ 4 - 6 * x ^ 5)
-      ((0 - 10 * (3 * u ^ 2)) + 15 * (4 * u ^ 3) - 6 * (5 * u ^ 4)) u :=
-    (((hasDerivAt_const u (1 : ℝ)).sub (hp3.const_mul 10)).add
-      (hp4.const_mul 15)).sub (hp5.const_mul 6)
-  have hval : ((0 - 10 * (3 * u ^ 2)) + 15 * (4 * u ^ 3) - 6 * (5 * u ^ 4)) = hermitePoly' u := by
-    unfold hermitePoly'; ring
-  rw [hval] at h
-  exact h
+/-- Second radial derivative `ψ''(r) = (12 φ^2 (φ')^2 + 4 φ^3 φ'') / r₀^2`. -/
+def psiRadial'' (C : SmoothCutoffProfile) (r₀ r : ℝ) : ℝ :=
+  (12 * (C.φ (r / r₀)) ^ 2 * (deriv C.φ (r / r₀)) ^ 2 +
+    4 * (C.φ (r / r₀)) ^ 3 * deriv (deriv C.φ) (r / r₀)) / r₀ ^ 2
 
-lemma hasDerivAt_hermitePoly' (u : ℝ) :
-    HasDerivAt hermitePoly' (hermitePoly'' u) u := by
-  have ha : HasDerivAt (fun x : ℝ => -30 * x ^ 2) (-30 * (2 * u)) u := by
-    simpa using (hasDerivAt_pow 2 u).const_mul (-30 : ℝ)
-  have hlin : HasDerivAt (fun x : ℝ => (1 : ℝ) - x) (0 - 1) u :=
-    (hasDerivAt_const u (1 : ℝ)).sub (hasDerivAt_id u)
-  have hb : HasDerivAt (fun x : ℝ => (1 - x) ^ 2) (2 * (1 - u) ^ (2 - 1) * (0 - 1)) u :=
-    hlin.pow 2
-  have h := ha.mul hb
-  have hval : (-30 * (2 * u)) * (1 - u) ^ 2 + (-30 * u ^ 2) * (2 * (1 - u) ^ (2 - 1) * (0 - 1)) =
-      hermitePoly'' u := by
-    unfold hermitePoly''; ring
-  rw [hval] at h
-  exact h
+/-- Normal projection of the radial unit vector onto `(T_x M_t)^⊥`:
+`∂_r^⊥ = ∂_r - ⟨∂_r, e₁⟩ e₁ - ⟨∂_r, e₂⟩ e₂`. -/
+def radialNormalProj (e₁ e₂ radDir : E3) : E3 :=
+  radDir - (inner ℝ radDir e₁) • e₁ - (inner ℝ radDir e₂) • e₂
 
-lemma hermitePoly_bounds {u : ℝ} (hu0 : 0 ≤ u) (hu1 : u ≤ 1) :
-    0 ≤ hermitePoly u ∧ hermitePoly u ≤ 1 := by
-  unfold hermitePoly
-  have h0 : 0 ≤ (1 - u) ^ 3 * (1 + 3 * u + 6 * u ^ 2) := by
-    apply mul_nonneg (pow_nonneg (by linarith) 3)
-    nlinarith [sq_nonneg u]
-  have h1 : 0 ≤ u ^ 3 * (10 - 15 * u + 6 * u ^ 2) := by
-    apply mul_nonneg (pow_nonneg hu0 3)
-    nlinarith [sq_nonneg (u - 5 / 4)]
-  constructor <;> linarith [show 1 - 10 * u ^ 3 + 15 * u ^ 4 - 6 * u ^ 5 =
-      (1 - u) ^ 3 * (1 + 3 * u + 6 * u ^ 2) by ring,
-    show 1 - (1 - 10 * u ^ 3 + 15 * u ^ 4 - 6 * u ^ 5) =
-      u ^ 3 * (10 - 15 * u + 6 * u ^ 2) by ring]
+/-- Tangential projection of a vector `v ∈ E3` onto `T_x M_t = span{e₁, e₂}`. -/
+def tangProj (e₁ e₂ v : E3) : E3 :=
+  (inner ℝ v e₁) • e₁ + (inner ℝ v e₂) • e₂
 
-lemma hermitePoly'_nonpos {u : ℝ} : hermitePoly' u ≤ 0 := by
-  unfold hermitePoly'
-  nlinarith [sq_nonneg (u * (1 - u))]
+/-- Curved shrinker drift vector `V_{(x₀,t₀)} = (f'(r) / (4τ)) ∂_r^⊥` (Proposition 2.5). -/
+def VDrift {K₀ r₀ r : ℝ} (τ : ℝ) (F : SurfaceFrameAt K₀ r₀ r) : E3 :=
+  (fQuadDeriv K₀ r / (4 * τ)) • radialNormalProj F.e₁ F.e₂ F.radDir
 
-lemma hermitePoly'_abs_le {u : ℝ} (hu0 : 0 ≤ u) (hu1 : u ≤ 1) :
-    |hermitePoly' u| ≤ 5 / 2 := by
-  unfold hermitePoly'
-  rw [abs_of_nonpos (by nlinarith [sq_nonneg (u * (1 - u))])]
-  have hprod : u * (1 - u) ≤ 1 / 4 := by nlinarith [sq_nonneg (u - 1 / 2)]
-  have hprod0 : 0 ≤ u * (1 - u) := mul_nonneg hu0 (by linarith)
-  have hsq : (u * (1 - u)) ^ 2 ≤ (1 / 4 : ℝ) ^ 2 := by nlinarith
-  nlinarith
+/-- Ambient Hessian of `f(r) = r^2 - K₀ r^4` evaluated on `(e, e)`:
+`Hess_g(f)(e, e) = (1 - 2 K₀ r^2) Hess_g(r^2)(e, e) - 8 K₀ r^2 ⟨∂_r, e⟩^2`. -/
+def hessF (K₀ r : ℝ) (hess_r2 : E3 → ℝ) (radDir e : E3) : ℝ :=
+  (1 - 2 * K₀ * r ^ 2) * hess_r2 e - 8 * K₀ * r ^ 2 * (inner ℝ radDir e) ^ 2
 
-lemma hermitePoly''_abs_le {u : ℝ} (hu0 : 0 ≤ u) (hu1 : u ≤ 1) :
-    |hermitePoly'' u| ≤ 12 := by
-  unfold hermitePoly''
-  set t := |1 - 2 * u|
-  have ht0 : 0 ≤ t := abs_nonneg _
-  have ht1 : t ≤ 1 := by dsimp [t]; rw [abs_le]; constructor <;> linarith
-  have hu_eq : 4 * (u * (1 - u)) = 1 - t ^ 2 := by
-    dsimp [t]; rw [sq_abs]; ring
-  have hcub : t * (1 - t ^ 2) ≤ 1 / 2 := by
-    have h1 : 0 ≤ (t - 1 / 2) ^ 2 * (t + 1) := mul_nonneg (sq_nonneg _) (by linarith)
-    have h2 : 0 ≤ (1 - t) / 4 := by linarith
-    have hid : 1 / 2 - t * (1 - t ^ 2) = (t - 1 / 2) ^ 2 * (t + 1) + (1 - t) / 4 := by ring
-    linarith
-  have hprod0 : 0 ≤ u * (1 - u) := mul_nonneg hu0 (by linarith)
-  have h1 : |-60 * u * (1 - u) * (1 - 2 * u)| = 15 * (t * (1 - t ^ 2)) := by
-    have hrew : -60 * u * (1 - u) * (1 - 2 * u) = (-15) * (4 * (u * (1 - u))) * (1 - 2 * u) := by
-      ring
-    rw [hrew, hu_eq, abs_mul, abs_mul, abs_of_nonpos (by norm_num : (-15 : ℝ) ≤ 0),
-      abs_of_nonneg (by nlinarith : 0 ≤ 1 - t ^ 2)]
-    dsimp [t]; ring
-  rw [h1]; linarith
+/-- Ambient time derivative `∂_t^{amb} w` of `w(r, t₀ - t)` at `τ = t₀ - t > 0`. -/
+def dtAmbW (K₀ r τ : ℝ) : ℝ :=
+  (1 / τ - fQuad K₀ r / (4 * τ ^ 2) - 16 * K₀) * wKernel K₀ r τ
 
-private lemma hasDerivAt_lin4 (s : ℝ) :
-    HasDerivAt (fun x : ℝ => 4 * (x - 1 / 2)) 4 s := by
-  have h : HasDerivAt (fun x : ℝ => 4 * (x - 1 / 2)) (4 * (1 - 0)) s :=
-    ((hasDerivAt_id s).sub (hasDerivAt_const s (1 / 2 : ℝ))).const_mul 4
-  simpa using h
+/-- Ambient spatial gradient `∇^g w = -(f'(r)/(4τ)) w ∂_r`. -/
+def gradW (K₀ r τ : ℝ) (radDir : E3) : E3 :=
+  (-(fQuadDeriv K₀ r / (4 * τ)) * wKernel K₀ r τ) • radDir
 
-lemma hasDerivAt_canonPhi (s : ℝ) : HasDerivAt canonPhi (canonPhi' s) s := by
-  by_cases h1 : s < 1 / 2
-  · have hev : canonPhi =ᶠ[nhds s] fun _ => (1 : ℝ) := by
-      filter_upwards [gt_mem_nhds h1] with x hx
-      unfold canonPhi; rw [if_pos (le_of_lt hx)]
-    have hval : canonPhi' s = 0 := by unfold canonPhi'; rw [if_pos (le_of_lt h1)]
-    rw [hval]
-    exact (hasDerivAt_const s (1 : ℝ)).congr_of_eventuallyEq hev
-  · by_cases h2 : 3 / 4 < s
-    · have hev : canonPhi =ᶠ[nhds s] fun _ => (0 : ℝ) := by
-        filter_upwards [lt_mem_nhds h2] with x hx
-        unfold canonPhi
-        rw [if_neg (show ¬ x ≤ 1 / 2 by linarith), if_pos (le_of_lt hx)]
-      have hval : canonPhi' s = 0 := by
-        unfold canonPhi'
-        rw [if_neg (show ¬ s ≤ 1 / 2 by linarith), if_pos (le_of_lt h2)]
-      rw [hval]
-      exact (hasDerivAt_const s (0 : ℝ)).congr_of_eventuallyEq hev
-    · by_cases h3 : s = 1 / 2
-      · subst h3
-        have hval : canonPhi' (1 / 2) = 0 := by unfold canonPhi'; rw [if_pos le_rfl]
-        rw [hval, hasDerivAt_iff_tendsto_slope_zero]
-        have hcomp : HasDerivAt (fun x : ℝ => hermitePoly (4 * (x - 1 / 2))) 0 (1 / 2) := by
-          have h0 := HasDerivAt.comp (1 / 2 : ℝ) (hasDerivAt_hermitePoly (4 * (1 / 2 - 1 / 2)))
-            (hasDerivAt_lin4 (1 / 2))
-          have hdz : hermitePoly' (4 * ((1 : ℝ) / 2 - 1 / 2)) * 4 = 0 := by
-            unfold hermitePoly'; norm_num
-          rw [hdz] at h0
-          exact h0
-        have hslope := hasDerivAt_iff_tendsto_slope_zero.mp hcomp
-        rw [Metric.tendsto_nhds] at hslope ⊢
-        intro ε hε
-        filter_upwards [hslope ε hε,
-          nhdsWithin_le_nhds (Metric.ball_mem_nhds (0 : ℝ) (by norm_num : (0 : ℝ) < 1 / 4))]
-          with t ht htb
-        rw [Metric.mem_ball, Real.dist_eq, sub_zero] at htb
-        by_cases ht0 : t ≤ 0
-        · have hx : 1 / 2 + t ≤ 1 / 2 := by linarith
-          have hc1 : canonPhi (1 / 2 + t) = 1 := by unfold canonPhi; rw [if_pos hx]
-          have hc2 : canonPhi (1 / 2) = 1 := by unfold canonPhi; rw [if_pos le_rfl]
-          rw [hc1, hc2, sub_self, smul_zero, dist_self]
-          exact hε
-        · push_neg at ht0
-          have hx1 : ¬ (1 / 2 + t ≤ 1 / 2) := by linarith
-          have hx2 : ¬ (3 / 4 ≤ 1 / 2 + t) := by
-            have : t < 1 / 4 := (abs_lt.mp htb).2; linarith
-          have hc1 : canonPhi (1 / 2 + t) = hermitePoly (4 * ((1 / 2 + t) - 1 / 2)) := by
-            unfold canonPhi; rw [if_neg hx1, if_neg hx2]
-          have hc2 : canonPhi (1 / 2) = hermitePoly (4 * ((1 / 2 : ℝ) - 1 / 2)) := by
-            unfold canonPhi hermitePoly; rw [if_pos le_rfl]; norm_num
-          rw [hc1, hc2]
-          exact ht
-      · by_cases h4 : s = 3 / 4
-        · subst h4
-          have hval : canonPhi' (3 / 4) = 0 := by
-            unfold canonPhi'; rw [if_neg (by norm_num), if_pos le_rfl]
-          rw [hval, hasDerivAt_iff_tendsto_slope_zero]
-          have hcomp : HasDerivAt (fun x : ℝ => hermitePoly (4 * (x - 1 / 2))) 0 (3 / 4) := by
-            have h0 := HasDerivAt.comp (3 / 4 : ℝ) (hasDerivAt_hermitePoly (4 * (3 / 4 - 1 / 2)))
-              (hasDerivAt_lin4 (3 / 4))
-            have hdz : hermitePoly' (4 * ((3 : ℝ) / 4 - 1 / 2)) * 4 = 0 := by
-              unfold hermitePoly'; norm_num
-            rw [hdz] at h0
-            exact h0
-          have hslope := hasDerivAt_iff_tendsto_slope_zero.mp hcomp
-          rw [Metric.tendsto_nhds] at hslope ⊢
-          intro ε hε
-          filter_upwards [hslope ε hε,
-            nhdsWithin_le_nhds (Metric.ball_mem_nhds (0 : ℝ) (by norm_num : (0 : ℝ) < 1 / 4))]
-            with t ht htb
-          rw [Metric.mem_ball, Real.dist_eq, sub_zero] at htb
-          by_cases ht0 : 0 ≤ t
-          · have hc1 : canonPhi (3 / 4 + t) = 0 := by
-              unfold canonPhi; rw [if_neg (by linarith), if_pos (by linarith)]
-            have hc2 : canonPhi (3 / 4) = 0 := by
-              unfold canonPhi; rw [if_neg (by norm_num), if_pos le_rfl]
-            rw [hc1, hc2, sub_self, smul_zero, dist_self]
-            exact hε
-          · push_neg at ht0
-            have hx1 : ¬ (3 / 4 + t ≤ 1 / 2) := by
-              have : -(1 / 4 : ℝ) < t := (abs_lt.mp htb).1; linarith
-            have hx2 : ¬ (3 / 4 ≤ 3 / 4 + t) := by linarith
-            have hc1 : canonPhi (3 / 4 + t) = hermitePoly (4 * ((3 / 4 + t) - 1 / 2)) := by
-              unfold canonPhi; rw [if_neg hx1, if_neg hx2]
-            have hc2 : canonPhi (3 / 4) = hermitePoly (4 * ((3 / 4 : ℝ) - 1 / 2)) := by
-              unfold canonPhi hermitePoly; rw [if_neg (by norm_num), if_pos le_rfl]; norm_num
-            rw [hc1, hc2]
-            exact ht
-        · have hs1 : 1 / 2 < s := lt_of_le_of_ne (not_lt.mp h1) (Ne.symm h3)
-          have hs2 : s < 3 / 4 := lt_of_le_of_ne (not_lt.mp h2) h4
-          have hev : canonPhi =ᶠ[nhds s] fun x => hermitePoly (4 * (x - 1 / 2)) := by
-            filter_upwards [Ioo_mem_nhds hs1 hs2] with x hx
-            unfold canonPhi; rw [if_neg (not_le.mpr hx.1), if_neg (not_le.mpr hx.2)]
-          have hcomp := HasDerivAt.comp s (hasDerivAt_hermitePoly (4 * (s - 1 / 2)))
-            (hasDerivAt_lin4 s)
-          have hval : canonPhi' s = hermitePoly' (4 * (s - 1 / 2)) * 4 := by
-            unfold canonPhi'
-            rw [if_neg (not_le.mpr hs1), if_neg (not_le.mpr hs2)]; ring
-          rw [hval]
-          exact hcomp.congr_of_eventuallyEq hev
+/-- Ambient Hessian `Hess_g w(e, e)` of `w = (4πτ)^(-1) exp(-f(r)/(4τ) + 16 K₀ τ)`. -/
+def hessW (K₀ r τ : ℝ) (hess_r2 : E3 → ℝ) (radDir e : E3) : ℝ :=
+  ((fQuadDeriv K₀ r) ^ 2 / (16 * τ ^ 2) * (inner ℝ radDir e) ^ 2 -
+    (1 / (4 * τ)) * hessF K₀ r hess_r2 radDir e) * wKernel K₀ r τ
 
-lemma hasDerivAt_canonPhi' (s : ℝ) : HasDerivAt canonPhi' (canonPhi'' s) s := by
-  by_cases h1 : s < 1 / 2
-  · have hev : canonPhi' =ᶠ[nhds s] fun _ => (0 : ℝ) := by
-      filter_upwards [gt_mem_nhds h1] with x hx
-      unfold canonPhi'; rw [if_pos (le_of_lt hx)]
-    have hval : canonPhi'' s = 0 := by unfold canonPhi''; rw [if_pos (le_of_lt h1)]
-    rw [hval]
-    exact (hasDerivAt_const s (0 : ℝ)).congr_of_eventuallyEq hev
-  · by_cases h2 : 3 / 4 < s
-    · have hev : canonPhi' =ᶠ[nhds s] fun _ => (0 : ℝ) := by
-        filter_upwards [lt_mem_nhds h2] with x hx
-        unfold canonPhi'
-        rw [if_neg (show ¬ x ≤ 1 / 2 by linarith), if_pos (le_of_lt hx)]
-      have hval : canonPhi'' s = 0 := by
-        unfold canonPhi''
-        rw [if_neg (show ¬ s ≤ 1 / 2 by linarith), if_pos (le_of_lt h2)]
-      rw [hval]
-      exact (hasDerivAt_const s (0 : ℝ)).congr_of_eventuallyEq hev
-    · by_cases h3 : s = 1 / 2
-      · subst h3
-        have hval : canonPhi'' (1 / 2) = 0 := by unfold canonPhi''; rw [if_pos le_rfl]
-        rw [hval, hasDerivAt_iff_tendsto_slope_zero]
-        have hcomp : HasDerivAt (fun x : ℝ => 4 * hermitePoly' (4 * (x - 1 / 2))) 0 (1 / 2) := by
-          have h0 := (HasDerivAt.comp (1 / 2 : ℝ) (hasDerivAt_hermitePoly' (4 * (1 / 2 - 1 / 2)))
-            (hasDerivAt_lin4 (1 / 2))).const_mul 4
-          have hdz : 4 * (hermitePoly'' (4 * ((1 : ℝ) / 2 - 1 / 2)) * 4) = 0 := by
-            unfold hermitePoly''; norm_num
-          rw [hdz] at h0
-          exact h0
-        have hslope := hasDerivAt_iff_tendsto_slope_zero.mp hcomp
-        rw [Metric.tendsto_nhds] at hslope ⊢
-        intro ε hε
-        filter_upwards [hslope ε hε,
-          nhdsWithin_le_nhds (Metric.ball_mem_nhds (0 : ℝ) (by norm_num : (0 : ℝ) < 1 / 4))]
-          with t ht htb
-        rw [Metric.mem_ball, Real.dist_eq, sub_zero] at htb
-        by_cases ht0 : t ≤ 0
-        · have hc1 : canonPhi' (1 / 2 + t) = 0 := by unfold canonPhi'; rw [if_pos (by linarith)]
-          have hc2 : canonPhi' (1 / 2) = 0 := by unfold canonPhi'; rw [if_pos le_rfl]
-          rw [hc1, hc2, sub_self, smul_zero, dist_self]
-          exact hε
-        · push_neg at ht0
-          have hx1 : ¬ (1 / 2 + t ≤ 1 / 2) := by linarith
-          have hx2 : ¬ (3 / 4 ≤ 1 / 2 + t) := by
-            have : t < 1 / 4 := (abs_lt.mp htb).2; linarith
-          have hc1 : canonPhi' (1 / 2 + t) = 4 * hermitePoly' (4 * ((1 / 2 + t) - 1 / 2)) := by
-            unfold canonPhi'; rw [if_neg hx1, if_neg hx2]
-          have hc2 : canonPhi' (1 / 2) = 4 * hermitePoly' (4 * ((1 / 2 : ℝ) - 1 / 2)) := by
-            unfold canonPhi' hermitePoly'; rw [if_pos le_rfl]; norm_num
-          rw [hc1, hc2]
-          exact ht
-      · by_cases h4 : s = 3 / 4
-        · subst h4
-          have hval : canonPhi'' (3 / 4) = 0 := by
-            unfold canonPhi''; rw [if_neg (by norm_num), if_pos le_rfl]
-          rw [hval, hasDerivAt_iff_tendsto_slope_zero]
-          have hcomp : HasDerivAt (fun x : ℝ => 4 * hermitePoly' (4 * (x - 1 / 2))) 0 (3 / 4) := by
-            have h0 := (HasDerivAt.comp (3 / 4 : ℝ) (hasDerivAt_hermitePoly' (4 * (3 / 4 - 1 / 2)))
-              (hasDerivAt_lin4 (3 / 4))).const_mul 4
-            have hdz : 4 * (hermitePoly'' (4 * ((3 : ℝ) / 4 - 1 / 2)) * 4) = 0 := by
-              unfold hermitePoly''; norm_num
-            rw [hdz] at h0
-            exact h0
-          have hslope := hasDerivAt_iff_tendsto_slope_zero.mp hcomp
-          rw [Metric.tendsto_nhds] at hslope ⊢
-          intro ε hε
-          filter_upwards [hslope ε hε,
-            nhdsWithin_le_nhds (Metric.ball_mem_nhds (0 : ℝ) (by norm_num : (0 : ℝ) < 1 / 4))]
-            with t ht htb
-          rw [Metric.mem_ball, Real.dist_eq, sub_zero] at htb
-          by_cases ht0 : 0 ≤ t
-          · have hc1 : canonPhi' (3 / 4 + t) = 0 := by
-              unfold canonPhi'; rw [if_neg (by linarith), if_pos (by linarith)]
-            have hc2 : canonPhi' (3 / 4) = 0 := by
-              unfold canonPhi'; rw [if_neg (by norm_num), if_pos le_rfl]
-            rw [hc1, hc2, sub_self, smul_zero, dist_self]
-            exact hε
-          · push_neg at ht0
-            have hx1 : ¬ (3 / 4 + t ≤ 1 / 2) := by
-              have : -(1 / 4 : ℝ) < t := (abs_lt.mp htb).1; linarith
-            have hx2 : ¬ (3 / 4 ≤ 3 / 4 + t) := by linarith
-            have hc1 : canonPhi' (3 / 4 + t) = 4 * hermitePoly' (4 * ((3 / 4 + t) - 1 / 2)) := by
-              unfold canonPhi'; rw [if_neg hx1, if_neg hx2]
-            have hc2 : canonPhi' (3 / 4) = 4 * hermitePoly' (4 * ((3 / 4 : ℝ) - 1 / 2)) := by
-              unfold canonPhi' hermitePoly'; rw [if_neg (by norm_num), if_pos le_rfl]; norm_num
-            rw [hc1, hc2]
-            exact ht
-        · have hs1 : 1 / 2 < s := lt_of_le_of_ne (not_lt.mp h1) (Ne.symm h3)
-          have hs2 : s < 3 / 4 := lt_of_le_of_ne (not_lt.mp h2) h4
-          have hev : canonPhi' =ᶠ[nhds s] fun x => 4 * hermitePoly' (4 * (x - 1 / 2)) := by
-            filter_upwards [Ioo_mem_nhds hs1 hs2] with x hx
-            unfold canonPhi'; rw [if_neg (not_le.mpr hx.1), if_neg (not_le.mpr hx.2)]
-          have hcomp := (HasDerivAt.comp s (hasDerivAt_hermitePoly' (4 * (s - 1 / 2)))
-            (hasDerivAt_lin4 s)).const_mul 4
-          have hval : canonPhi'' s = 4 * (hermitePoly'' (4 * (s - 1 / 2)) * 4) := by
-            unfold canonPhi''
-            rw [if_neg (not_le.mpr hs1), if_neg (not_le.mpr hs2)]; ring
-          rw [hval]
-          exact hcomp.congr_of_eventuallyEq hev
+/-- Formal conjugate-heat operator on an ambient function restricted to `M_t` (equation `(2.11)`):
+`□_g^* u = -∂_t^{amb} u - ∑_{a=1}^2 Hess_g u(e_a, e_a) - 2 ⟨∇^g u, H_g⟩ + |H_g|^2 u`. -/
+def boxStarAmbient (dt_amb hess_e1 hess_e2 : ℝ) (grad H : E3) (u_val : ℝ) : ℝ :=
+  -dt_amb - (hess_e1 + hess_e2) - 2 * inner ℝ grad H + ‖H‖ ^ 2 * u_val
 
-/-- Explicit verified `C^2` radial cutoff profile `φ` (quintic Hermite transition on `[1/2, 3/4]`). -/
-def canonicalCutoff : RadialCutoffData where
-  φ := canonPhi
-  φ' := canonPhi'
-  φ'' := canonPhi''
-  hasDeriv₁ := hasDerivAt_canonPhi
-  hasDeriv₂ := hasDerivAt_canonPhi'
-  eq_one := fun s hs => by unfold canonPhi; rw [if_pos hs]
-  eq_zero := fun s hs => by
-    unfold canonPhi; rw [if_neg (by linarith), if_pos hs]
-  nonneg := fun s => by
-    unfold canonPhi
-    split_ifs with h1 h2
-    · norm_num
-    · norm_num
-    · exact (hermitePoly_bounds (by linarith) (by linarith)).1
-  le_one := fun s => by
-    unfold canonPhi
-    split_ifs with h1 h2
-    · norm_num
-    · norm_num
-    · exact (hermitePoly_bounds (by linarith) (by linarith)).2
-  antitone := by
-    intro a b hab
-    have hderiv : ∀ s ∈ Set.uIcc a b, HasDerivAt canonPhi (canonPhi' s) s :=
-      fun s _ => hasDerivAt_canonPhi s
-    have hcont : ContinuousOn canonPhi' (Set.uIcc a b) :=
-      fun s _ => (hasDerivAt_canonPhi' s).continuousAt.continuousWithinAt
-    have hftc := intervalIntegral.integral_eq_sub_of_hasDerivAt hderiv hcont.intervalIntegrable
-    have hnonpos : ∫ s in a..b, canonPhi' s ≤ 0 := by
-      have h0 : ∫ s in a..b, (0 : ℝ) = 0 := by simp
-      rw [← h0]
-      apply intervalIntegral.integral_mono_on hab hcont.intervalIntegrable intervalIntegrable_const
-      intro s _
-      unfold canonPhi'
-      split_ifs
-      · norm_num
-      · norm_num
-      · linarith [hermitePoly'_nonpos (u := 4 * (s - 1 / 2))]
-    linarith
-  deriv₁_bound := fun s => by
-    unfold canonPhi'
-    split_ifs with h1 h2
-    · norm_num
-    · norm_num
-    · rw [abs_mul, abs_of_nonneg (by norm_num : (0 : ℝ) ≤ 4)]
-      have hb := hermitePoly'_abs_le (u := 4 * (s - 1 / 2)) (by linarith) (by linarith)
-      linarith
-  deriv₂_bound := fun s => by
-    unfold canonPhi''
-    split_ifs with h1 h2
-    · norm_num
-    · norm_num
-    · rw [abs_mul, abs_of_nonneg (by norm_num : (0 : ℝ) ≤ 16)]
-      have hb := hermitePoly''_abs_le (u := 4 * (s - 1 / 2)) (by linarith) (by linarith)
-      linarith
+/-- Pointwise `□_g^* w_{(x₀,t₀)}` evaluated at a genuine `SurfaceFrameAt`. -/
+def boxStarW {K₀ r₀ r : ℝ} (F : SurfaceFrameAt K₀ r₀ r) (τ : ℝ) : ℝ :=
+  boxStarAmbient (dtAmbW K₀ r τ)
+    (hessW K₀ r τ F.hess_r2 F.radDir F.e₁)
+    (hessW K₀ r τ F.hess_r2 F.radDir F.e₂)
+    (gradW K₀ r τ F.radDir) F.H (wKernel K₀ r τ)
 
-/-! ## 2. Basic Calculus and Orthonormal Frame Lemmas -/
+/-- Ambient Hessian `Hess_g(r)(e, e) = (Hess_g(r^2)(e, e) - 2 ⟨∂_r, e⟩^2) / (2 r)` for `r > 0`. -/
+def hessDist (r : ℝ) (hess_r2 : E3 → ℝ) (radDir e : E3) : ℝ :=
+  (hess_r2 e - 2 * (inner ℝ radDir e) ^ 2) / (2 * r)
+
+/-- Ambient spatial gradient `∇^g ψ_{x₀} = ψ'(r) ∂_r`. -/
+def gradPsi (C : SmoothCutoffProfile) (r₀ r : ℝ) (radDir : E3) : E3 :=
+  (psiRadial' C r₀ r) • radDir
+
+/-- Ambient Hessian `Hess_g ψ_{x₀}(e, e)` for `r ∈ [0, r₀)` (vanishes identically on `r ≤ r₀/2`). -/
+def hessPsi (C : SmoothCutoffProfile) (r₀ r : ℝ) (hess_r2 : E3 → ℝ) (radDir e : E3) : ℝ :=
+  if r ≤ r₀ / 2 then 0
+  else psiRadial'' C r₀ r * (inner ℝ radDir e) ^ 2 +
+    psiRadial' C r₀ r * hessDist r hess_r2 radDir e
+
+/-- Pointwise `□_g^*(ψ_{x₀} w_{(x₀,t₀)})` via the exact product identity `(2.13)`. -/
+def boxStarPsiW (C : SmoothCutoffProfile) {K₀ r₀ r : ℝ}
+    (F : SurfaceFrameAt K₀ r₀ r) (τ : ℝ) : ℝ :=
+  psiRadial C r₀ r * boxStarW F τ
+    - 2 * inner ℝ (gradPsi C r₀ r F.radDir) F.H * wKernel K₀ r τ
+    - (hessPsi C r₀ r F.hess_r2 F.radDir F.e₁ + hessPsi C r₀ r F.hess_r2 F.radDir F.e₂) *
+        wKernel K₀ r τ
+    - 2 * inner ℝ (tangProj F.e₁ F.e₂ (gradPsi C r₀ r F.radDir))
+            (tangProj F.e₁ F.e₂ (gradW K₀ r τ F.radDir))
+
+/-! ## 2. Basic Calculus & Orthonormal Frame Lemmas -/
+
+lemma smoothCutoff_hasDeriv₁ (C : SmoothCutoffProfile) (s : ℝ) :
+    HasDerivAt C.φ (deriv C.φ s) s :=
+  (C.hSmooth.differentiable (by simp) s).hasDerivAt
+
+lemma smoothCutoff_hasDeriv₂ (C : SmoothCutoffProfile) (s : ℝ) :
+    HasDerivAt (deriv C.φ) (deriv (deriv C.φ) s) s := by
+  have hcd1 : ContDiff ℝ (1 : ℕ) (deriv C.φ) := by
+    have hfd : ContDiff ℝ (1 : ℕ) (fderiv ℝ C.φ) :=
+      C.hSmooth.fderiv_right (m := (1 : ℕ)) (by simp)
+    exact hfd.clm_apply contDiff_const
+  exact (hcd1.differentiable (by simp) s).hasDerivAt
 
 theorem wKernel_pos {K₀ r τ : ℝ} (hτ : 0 < τ) : 0 < wKernel K₀ r τ := by
   unfold wKernel
@@ -476,37 +206,31 @@ theorem hasDerivAt_wKernel_rad (K₀ r τ : ℝ) (_hτ : 0 < τ) :
   rw [hval] at h
   exact h
 
-theorem hasDerivAt_psiRadial (C : RadialCutoffData) {r₀ : ℝ} (hr₀ : 0 < r₀) (r : ℝ) :
+theorem hasDerivAt_psiRadial (C : SmoothCutoffProfile) {r₀ : ℝ} (hr₀ : 0 < r₀) (r : ℝ) :
     HasDerivAt (psiRadial C r₀) (psiRadial' C r₀ r) r := by
   have hlin : HasDerivAt (fun ρ : ℝ => ρ / r₀) (1 / r₀) r := by
     simpa using (hasDerivAt_id r).div_const r₀
-  have hcomp : HasDerivAt (fun ρ : ℝ => C.φ (ρ / r₀)) (C.φ' (r / r₀) * (1 / r₀)) r :=
-    HasDerivAt.comp r (C.hasDeriv₁ (r / r₀)) hlin
+  have hcomp : HasDerivAt (fun ρ : ℝ => C.φ (ρ / r₀)) (deriv C.φ (r / r₀) * (1 / r₀)) r :=
+    HasDerivAt.comp r (smoothCutoff_hasDeriv₁ C (r / r₀)) hlin
   have hpow := hcomp.pow 4
-  have hval : (4 : ℝ) * C.φ (r / r₀) ^ (4 - 1) * (C.φ' (r / r₀) * (1 / r₀)) =
-      psiRadial' C r₀ r := by
-    unfold psiRadial'; field_simp [ne_of_gt hr₀]; ring
   convert hpow using 1
   · ext ρ; rfl
-  · exact hval.symm
+  · unfold psiRadial'; simp only [Nat.cast_ofNat]; field_simp [ne_of_gt hr₀]; ring
 
-theorem hasDerivAt_psiRadial' (C : RadialCutoffData) {r₀ : ℝ} (hr₀ : 0 < r₀) (r : ℝ) :
+theorem hasDerivAt_psiRadial' (C : SmoothCutoffProfile) {r₀ : ℝ} (hr₀ : 0 < r₀) (r : ℝ) :
     HasDerivAt (psiRadial' C r₀) (psiRadial'' C r₀ r) r := by
   have hlin : HasDerivAt (fun ρ : ℝ => ρ / r₀) (1 / r₀) r := by
     simpa using (hasDerivAt_id r).div_const r₀
-  have hφ : HasDerivAt (fun ρ : ℝ => C.φ (ρ / r₀)) (C.φ' (r / r₀) * (1 / r₀)) r :=
-    HasDerivAt.comp r (C.hasDeriv₁ (r / r₀)) hlin
-  have hφ' : HasDerivAt (fun ρ : ℝ => C.φ' (ρ / r₀)) (C.φ'' (r / r₀) * (1 / r₀)) r :=
-    HasDerivAt.comp r (C.hasDeriv₂ (r / r₀)) hlin
+  have hφ : HasDerivAt (fun ρ : ℝ => C.φ (ρ / r₀)) (deriv C.φ (r / r₀) * (1 / r₀)) r :=
+    HasDerivAt.comp r (smoothCutoff_hasDeriv₁ C (r / r₀)) hlin
+  let g : ℝ → ℝ := deriv C.φ
+  have hg : HasDerivAt g (deriv g (r / r₀)) (r / r₀) := smoothCutoff_hasDeriv₂ C (r / r₀)
+  have hφ' := HasDerivAt.comp r hg hlin
   have hmul := (((hφ.pow 3).const_mul 4).mul hφ').div_const r₀
-  have hval : (4 * ((3 : ℝ) * C.φ (r / r₀) ^ (3 - 1) * (C.φ' (r / r₀) * (1 / r₀))) *
-        C.φ' (r / r₀) +
-      4 * C.φ (r / r₀) ^ 3 * (C.φ'' (r / r₀) * (1 / r₀))) / r₀ =
-      psiRadial'' C r₀ r := by
-    unfold psiRadial''; field_simp [ne_of_gt hr₀]; ring
   convert hmul using 1
   · ext ρ; rfl
-  · exact hval.symm
+  · unfold psiRadial''; simp only [g, Function.comp_apply, Pi.pow_apply, Nat.cast_ofNat]
+    field_simp [ne_of_gt hr₀]; ring
 
 lemma radialNormalProj_norm_sq {K₀ r₀ r : ℝ} (F : SurfaceFrameAt K₀ r₀ r) :
     (inner ℝ F.radDir F.e₁) ^ 2 + (inner ℝ F.radDir F.e₂) ^ 2 +
@@ -601,7 +325,6 @@ theorem prop25_pointwise_supersol {K₀ r₀ r τ : ℝ}
   have hKr : K₀ * r ^ 2 ≤ 1 / 100 := by
     have hr2 : r ^ 2 ≤ r₀ ^ 2 := by nlinarith
     nlinarith
-  -- Bullet 1: 4 f(r) - (f'(r))^2 ≥ 8 K₀ r^4
   have hb1 : (4 * fQuad K₀ r - (fQuadDeriv K₀ r) ^ 2) / (16 * τ ^ 2) ≥
       K₀ * r ^ 4 / (2 * τ ^ 2) := by
     have hnum : 4 * fQuad K₀ r - (fQuadDeriv K₀ r) ^ 2 ≥ 8 * K₀ * r ^ 4 := by
@@ -617,7 +340,6 @@ theorem prop25_pointwise_supersol {K₀ r₀ r τ : ℝ}
         = (8 * K₀ * r ^ 4) / (16 * τ ^ 2) := by field_simp [hτ_ne]; ring
       _ ≤ (4 * fQuad K₀ r - (fQuadDeriv K₀ r) ^ 2) / (16 * τ ^ 2) :=
           div_le_div_of_nonneg_right hnum (le_of_lt hden)
-  -- Bullet 2: (hessF e₁ + hessF e₂) - 4 ≥ -20 K₀ r^2
   have hb2 : (1 / (4 * τ)) * ((hessF K₀ r F.hess_r2 F.radDir F.e₁ +
       hessF K₀ r F.hess_r2 F.radDir F.e₂) - 4) ≥ -(5 * K₀ * r ^ 2 / τ) := by
     have hc1 := F.hess_comp F.e₁ F.he₁
@@ -638,7 +360,6 @@ theorem prop25_pointwise_supersol {K₀ r₀ r τ : ℝ}
       _ ≤ (1 / (4 * τ)) * ((hessF K₀ r F.hess_r2 F.radDir F.e₁ +
             hessF K₀ r F.hess_r2 F.radDir F.e₂) - 4) :=
           mul_le_mul_of_nonneg_left hsum (by positivity)
-  -- Bullet 3: AM-GM  K₀ r^4 / (2 τ^2) + 16 K₀ ≥ 5 K₀ r^2 / τ
   have hb3 : K₀ * r ^ 4 / (2 * τ ^ 2) + 16 * K₀ ≥ 5 * K₀ * r ^ 2 / τ := by
     have ham : r ^ 4 / (2 * τ ^ 2) + 16 ≥ 5 * r ^ 2 / τ := by
       have : r ^ 4 / (2 * τ ^ 2) + 16 - 5 * r ^ 2 / τ =
@@ -664,53 +385,45 @@ def annulusInd (r₀ r : ℝ) : ℝ :=
 lemma annulusInd_nonneg (r₀ r : ℝ) : 0 ≤ annulusInd r₀ r := by
   unfold annulusInd; split_ifs <;> norm_num
 
-/-- Helper: `φ'(s) = 0` for all `s ≤ 1/2` (since `φ` is constant `1` on `(-∞, 1/2]` and
-antitone everywhere). -/
-lemma radialCutoff_deriv_zero_of_le (C : RadialCutoffData) {s : ℝ} (hs : s ≤ 1 / 2) :
-    C.φ' s = 0 := by
+lemma smoothCutoff_deriv_zero_of_le (C : SmoothCutoffProfile) {s : ℝ} (hs : s ≤ 1 / 2) :
+    deriv C.φ s = 0 := by
   rcases lt_or_eq_of_le hs with hlt | rfl
   · have hev : C.φ =ᶠ[nhds s] fun _ => (1 : ℝ) := by
       filter_upwards [gt_mem_nhds hlt] with x hx
-      exact C.eq_one x (le_of_lt hx)
-    exact (((hasDerivAt_const s (1 : ℝ)).congr_of_eventuallyEq hev).unique (C.hasDeriv₁ s)).symm
-  · -- At s = 1/2: left slope is identically 0, right slope is ≤ 0 (by antitone)
-    have hle : C.φ' (1 / 2) ≤ 0 := by
-      have hderiv := (C.hasDeriv₁ (1 / 2)).deriv
-      rw [← hderiv]
-      exact C.antitone.deriv_nonpos
-    have hge : 0 ≤ C.φ' (1 / 2) := by
-      -- Take sequence x_n = 1/2 - 1/(n+1) → 1/2 where φ(x_n) = 1 = φ(1/2)
-      have hlim := hasDerivAt_iff_tendsto_slope_zero.mp (C.hasDeriv₁ (1 / 2))
+      exact C.hEqOne x (le_of_lt hx)
+    exact (((hasDerivAt_const s (1 : ℝ)).congr_of_eventuallyEq hev).unique
+      (smoothCutoff_hasDeriv₁ C s)).symm
+  · have hle : deriv C.φ (1 / 2) ≤ 0 := C.hAnti.deriv_nonpos
+    have hge : 0 ≤ deriv C.φ (1 / 2) := by
+      have hlim := hasDerivAt_iff_tendsto_slope_zero.mp (smoothCutoff_hasDeriv₁ C (1 / 2))
       have hseq : Filter.Tendsto (fun n : ℕ => -(1 / ((n : ℝ) + 1))) Filter.atTop
           (nhdsWithin 0 {(0 : ℝ)}ᶜ) := by
         rw [tendsto_nhdsWithin_iff]
         refine ⟨?_, Filter.Eventually.of_forall (fun n => ?_)⟩
-        · have ht := (tendsto_one_div_add_atTop_nhds_zero_nat (𝕜 := ℝ)).neg
-          simpa using ht
+        · simpa using (tendsto_one_div_add_atTop_nhds_zero_nat (𝕜 := ℝ)).neg
         · simp only [Set.mem_compl_iff, Set.mem_singleton_iff]
           exact neg_ne_zero.mpr (by positivity)
       have hcomp := hlim.comp hseq
       have hzero : (fun n : ℕ => (-(1 / ((n : ℝ) + 1)))⁻¹ •
           (C.φ (1 / 2 + -(1 / ((n : ℝ) + 1))) - C.φ (1 / 2))) = fun _ => (0 : ℝ) := by
         ext n
-        rw [C.eq_one _ (by linarith [show (0 : ℝ) < 1 / ((n : ℝ) + 1) by positivity]),
-          C.eq_one _ le_rfl, sub_self, smul_zero]
+        rw [C.hEqOne _ (by linarith [show (0 : ℝ) < 1 / ((n : ℝ) + 1) by positivity]),
+          C.hEqOne _ le_rfl, sub_self, smul_zero]
       rw [Function.comp_def, hzero] at hcomp
       exact le_of_eq (tendsto_nhds_unique tendsto_const_nhds hcomp)
     linarith
 
-/-- Helper: Hessian bound `|hessPsi e| ≤ 2161 / r₀^2` on the cutoff annulus `r₀/2 < r < r₀`. -/
-private lemma hessPsi_annulus_bound (C : RadialCutoffData) {K₀ r₀ r : ℝ}
+private lemma hessPsi_annulus_bound (C : SmoothCutoffProfile) {K₀ r₀ r : ℝ}
     (hK₀ : 0 ≤ K₀) (hr₀ : 0 < r₀) (hKr₀ : K₀ * r₀ ^ 2 ≤ 1 / 100)
     (hcore : r₀ / 2 < r) (hr : r < r₀)
     (F : SurfaceFrameAt K₀ r₀ r) {e : E3} (he : ‖e‖ = 1) :
     |hessPsi C r₀ r F.hess_r2 F.radDir e| ≤ 2161 / r₀ ^ 2 := by
   unfold hessPsi
-  rw [if_neg (not_le.mpr hcore)]
-  have hφ0 : 0 ≤ C.φ (r / r₀) := C.nonneg (r / r₀)
-  have hφ1 : C.φ (r / r₀) ≤ 1 := C.le_one (r / r₀)
-  have hφ'b : |C.φ' (r / r₀)| ≤ 10 := C.deriv₁_bound (r / r₀)
-  have hφ''b : |C.φ'' (r / r₀)| ≤ 200 := C.deriv₂_bound (r / r₀)
+  simp only [not_le.mpr hcore, ↓reduceIte]
+  have hφ0 : 0 ≤ C.φ (r / r₀) := C.hNonneg (r / r₀)
+  have hφ1 : C.φ (r / r₀) ≤ 1 := C.hLeOne (r / r₀)
+  have hφ'b : |deriv C.φ (r / r₀)| ≤ 10 := C.hDeriv1 (r / r₀)
+  have hφ''b : |deriv (deriv C.φ) (r / r₀)| ≤ 200 := C.hDeriv2 (r / r₀)
   have hinner_le : |inner ℝ F.radDir e| ≤ 1 := by
     have := abs_real_inner_le_norm F.radDir e
     rw [F.hradDir, he, mul_one] at this; exact this
@@ -719,27 +432,26 @@ private lemma hessPsi_annulus_bound (C : RadialCutoffData) {K₀ r₀ r : ℝ}
   have hψ''_le : |psiRadial'' C r₀ r| ≤ 2000 / r₀ ^ 2 := by
     unfold psiRadial''
     rw [abs_div, abs_of_pos (sq_pos_of_pos hr₀)]
-    have htri := abs_add_le (12 * C.φ (r / r₀) ^ 2 * C.φ' (r / r₀) ^ 2)
-      (4 * C.φ (r / r₀) ^ 3 * C.φ'' (r / r₀))
-    have ha : |12 * C.φ (r / r₀) ^ 2 * C.φ' (r / r₀) ^ 2| ≤ 1200 := by
+    have htri := abs_add_le (12 * C.φ (r / r₀) ^ 2 * deriv C.φ (r / r₀) ^ 2)
+      (4 * C.φ (r / r₀) ^ 3 * deriv (deriv C.φ) (r / r₀))
+    have ha : |12 * C.φ (r / r₀) ^ 2 * deriv C.φ (r / r₀) ^ 2| ≤ 1200 := by
       rw [abs_of_nonneg (by positivity)]
       have hφ2 : C.φ (r / r₀) ^ 2 ≤ 1 := pow_le_one₀ hφ0 hφ1
-      have hφ'2 : C.φ' (r / r₀) ^ 2 ≤ 100 := by
-        rw [← sq_abs]; nlinarith [abs_nonneg (C.φ' (r / r₀))]
+      have hφ'2 : deriv C.φ (r / r₀) ^ 2 ≤ 100 := by
+        rw [← sq_abs]; nlinarith [abs_nonneg (deriv C.φ (r / r₀))]
       nlinarith
-    have hb : |4 * C.φ (r / r₀) ^ 3 * C.φ'' (r / r₀)| ≤ 800 := by
+    have hb : |4 * C.φ (r / r₀) ^ 3 * deriv (deriv C.φ) (r / r₀)| ≤ 800 := by
       rw [abs_mul, abs_of_nonneg (by positivity)]
       have hφ3 : C.φ (r / r₀) ^ 3 ≤ 1 := pow_le_one₀ hφ0 hφ1
-      nlinarith [abs_nonneg (C.φ'' (r / r₀))]
+      nlinarith [abs_nonneg (deriv (deriv C.φ) (r / r₀))]
     exact div_le_div_of_nonneg_right (by linarith) (sq_nonneg r₀)
   have hψ'_le : |psiRadial' C r₀ r| ≤ 40 / r₀ := by
     unfold psiRadial'
     rw [abs_div, abs_mul, abs_mul, abs_pow, abs_of_nonneg (by norm_num : (0 : ℝ) ≤ 4),
       abs_of_nonneg hφ0, abs_of_pos hr₀]
     have hφ3 : C.φ (r / r₀) ^ 3 ≤ 1 := pow_le_one₀ hφ0 hφ1
-    have hnum : 4 * C.φ (r / r₀) ^ 3 * |C.φ' (r / r₀)| ≤ 40 := by
-      have := mul_le_mul hφ3 hφ'b (abs_nonneg _) (by norm_num)
-      linarith
+    have hnum : 4 * C.φ (r / r₀) ^ 3 * |deriv C.φ (r / r₀)| ≤ 40 := by
+      have := mul_le_mul hφ3 hφ'b (abs_nonneg _) (by norm_num); linarith
     exact div_le_div_of_nonneg_right hnum (le_of_lt hr₀)
   have hdist_le : |hessDist r F.hess_r2 F.radDir e| ≤ 4.01 / r₀ := by
     unfold hessDist
@@ -773,7 +485,6 @@ private lemma hessPsi_annulus_bound (C : RadialCutoffData) {K₀ r₀ r : ℝ}
     rw [← add_div]; norm_num
   linarith
 
-/-- Helper: annulus bound `wKernel K₀ r τ ≤ (1/τ) exp(-r₀^2 / (20 τ))` on `r₀/2 < r < r₀`. -/
 private lemma wKernel_annulus_bound {K₀ r₀ r τ : ℝ}
     (hK₀ : 0 ≤ K₀) (hr₀ : 0 < r₀) (hKr₀ : K₀ * r₀ ^ 2 ≤ 1 / 100)
     (hcore : r₀ / 2 < r) (hr : r < r₀) (hτ0 : 0 < τ) (hτ_le : τ ≤ r₀ ^ 2) :
@@ -828,7 +539,7 @@ private lemma wKernel_annulus_bound {K₀ r₀ r τ : ℝ}
 /-- **Proposition 2.5(2) (`prop:supersol`, eq. `(2.10)`):** Scale-invariant cutoff Young
 absorption with universal constant `C_cut = 8000` and zero `H_g` or `A_M` leak, for all
 `τ ∈ (0, r₀^2]` and `r ∈ [0, r₀)`. -/
-theorem prop25_cutoff_young_absorption (C : RadialCutoffData) {K₀ r₀ r τ : ℝ}
+theorem prop25_cutoff_young_absorption (C : SmoothCutoffProfile) {K₀ r₀ r τ : ℝ}
     (hK₀ : 0 ≤ K₀) (hr₀ : 0 < r₀) (hKr₀ : K₀ * r₀ ^ 2 ≤ 1 / 100)
     (hr0 : 0 ≤ r) (hr : r < r₀) (hτ0 : 0 < τ) (hτ_le : τ ≤ r₀ ^ 2)
     (F : SurfaceFrameAt K₀ r₀ r) :
@@ -840,24 +551,25 @@ theorem prop25_cutoff_young_absorption (C : RadialCutoffData) {K₀ r₀ r τ : 
   have hψ_nonneg : 0 ≤ psiRadial C r₀ r := by unfold psiRadial; positivity
   by_cases hcore : r ≤ r₀ / 2
   · have hdiv : r / r₀ ≤ 1 / 2 := by rw [div_le_iff₀ hr₀]; linarith
-    have hψ_eq : psiRadial C r₀ r = 1 := by unfold psiRadial; rw [C.eq_one _ hdiv]; norm_num
+    have hψ_eq : psiRadial C r₀ r = 1 := by unfold psiRadial; rw [C.hEqOne _ hdiv]; norm_num
     have hψ'_eq : psiRadial' C r₀ r = 0 := by
-      unfold psiRadial'; rw [radialCutoff_deriv_zero_of_le C hdiv]; simp
+      unfold psiRadial'; rw [smoothCutoff_deriv_zero_of_le C hdiv]; simp
     have hgrad_eq : gradPsi C r₀ r F.radDir = 0 := by unfold gradPsi; rw [hψ'_eq, zero_smul]
     have htproj_zero : tangProj F.e₁ F.e₂ 0 = 0 := by unfold tangProj; simp
     have hind : annulusInd r₀ r = 0 := by
-      unfold annulusInd; rw [if_neg (fun h => not_lt.mpr hcore h.1)]
+      unfold annulusInd; simp only [show ¬(r₀ / 2 < r ∧ r < r₀) from fun h => not_lt.mpr hcore h.1, ↓reduceIte]
     unfold boxStarPsiW
     rw [hψ_eq, hgrad_eq, htproj_zero, hind]
     simp only [hessPsi, hcore, ↓reduceIte, inner_zero_left, zero_mul, mul_zero,
       add_zero, sub_zero, one_mul]
     nlinarith [sq_nonneg ‖F.H + VDrift τ F‖, hw_pos]
-  · push_neg at hcore
-    have hind : annulusInd r₀ r = 1 := by unfold annulusInd; rw [if_pos ⟨hcore, hr⟩]
+  · push Not at hcore
+    have hind : annulusInd r₀ r = 1 := by
+      unfold annulusInd; simp only [hcore, hr, and_self, ↓reduceIte]
     rw [hind, mul_one]
-    have hφ0 : 0 ≤ C.φ (r / r₀) := C.nonneg (r / r₀)
-    have hφ1 : C.φ (r / r₀) ≤ 1 := C.le_one (r / r₀)
-    have hφ'b : |C.φ' (r / r₀)| ≤ 10 := C.deriv₁_bound (r / r₀)
+    have hφ0 : 0 ≤ C.φ (r / r₀) := C.hNonneg (r / r₀)
+    have hφ1 : C.φ (r / r₀) ≤ 1 := C.hLeOne (r / r₀)
+    have hφ'b : |deriv C.φ (r / r₀)| ≤ 10 := C.hDeriv1 (r / r₀)
     have hHsplit : F.H = (F.H + VDrift τ F) - VDrift τ F := by abel
     have hinner_split :
         2 * inner ℝ (gradPsi C r₀ r F.radDir) F.H * wKernel K₀ r τ =
@@ -873,24 +585,24 @@ theorem prop25_cutoff_young_absorption (C : RadialCutoffData) {K₀ r₀ r τ : 
       have hgnorm : ‖gradPsi C r₀ r F.radDir‖ = |psiRadial' C r₀ r| := by
         unfold gradPsi; rw [norm_smul, F.hradDir, mul_one, Real.norm_eq_abs]
       have hfac : |psiRadial' C r₀ r| =
-          (C.φ (r / r₀)) ^ 2 * (4 * C.φ (r / r₀) * |C.φ' (r / r₀)| / r₀) := by
+          (C.φ (r / r₀)) ^ 2 * (4 * C.φ (r / r₀) * |deriv C.φ (r / r₀)| / r₀) := by
         unfold psiRadial'
         rw [abs_div, abs_mul, abs_mul, abs_pow, abs_of_nonneg (by norm_num : (0 : ℝ) ≤ 4),
           abs_of_nonneg hφ0, abs_of_pos hr₀]
         ring
       set a := (C.φ (r / r₀)) ^ 2 * ‖F.H + VDrift τ F‖
-      set b := 4 * C.φ (r / r₀) * |C.φ' (r / r₀)| / r₀
+      set b := 4 * C.φ (r / r₀) * |deriv C.φ (r / r₀)| / r₀
       have hab : 2 * (a * b) ≤ (1 / 2) * a ^ 2 + 2 * b ^ 2 := by
         nlinarith [sq_nonneg (a - 2 * b)]
       have ha2 : a ^ 2 = psiRadial C r₀ r * ‖F.H + VDrift τ F‖ ^ 2 := by
         dsimp [a, psiRadial]; ring
       have hb2 : b ^ 2 ≤ 1600 / r₀ ^ 2 := by
         dsimp [b]
-        have h1 : 4 * C.φ (r / r₀) * |C.φ' (r / r₀)| ≤ 40 := by
+        have h1 : 4 * C.φ (r / r₀) * |deriv C.φ (r / r₀)| ≤ 40 := by
           have := mul_le_mul hφ1 hφ'b (abs_nonneg _) (by norm_num)
           linarith
-        have h0 : 0 ≤ 4 * C.φ (r / r₀) * |C.φ' (r / r₀)| := by positivity
-        have hsq : (4 * C.φ (r / r₀) * |C.φ' (r / r₀)|) ^ 2 ≤ 40 ^ 2 := by nlinarith
+        have h0 : 0 ≤ 4 * C.φ (r / r₀) * |deriv C.φ (r / r₀)| := by positivity
+        have hsq : (4 * C.φ (r / r₀) * |deriv C.φ (r / r₀)|) ^ 2 ≤ 40 ^ 2 := by nlinarith
         rw [div_pow]
         have := div_le_div_of_nonneg_right hsq (sq_nonneg r₀)
         linarith
@@ -905,7 +617,7 @@ theorem prop25_cutoff_young_absorption (C : RadialCutoffData) {K₀ r₀ r τ : 
       rw [norm_smul, F.hradDir, mul_one, Real.norm_eq_abs, abs_div, abs_mul, abs_mul, abs_pow,
         abs_of_nonneg (by norm_num : (0 : ℝ) ≤ 4), abs_of_nonneg hφ0, abs_of_pos hr₀]
       have hφ3 : C.φ (r / r₀) ^ 3 ≤ 1 := pow_le_one₀ hφ0 hφ1
-      have hnum : 4 * C.φ (r / r₀) ^ 3 * |C.φ' (r / r₀)| ≤ 40 := by
+      have hnum : 4 * C.φ (r / r₀) ^ 3 * |deriv C.φ (r / r₀)| ≤ 40 := by
         have := mul_le_mul hφ3 hφ'b (abs_nonneg _) (by norm_num); nlinarith
       exact div_le_div_of_nonneg_right hnum (le_of_lt hr₀)
     have hf'_bound : 0 ≤ fQuadDeriv K₀ r ∧ fQuadDeriv K₀ r ≤ 2 * r₀ := by
@@ -998,9 +710,31 @@ theorem prop25_cutoff_young_absorption (C : RadialCutoffData) {K₀ r₀ r τ : 
         _ = (8000 / τ ^ 2) * Real.exp (-(r₀ ^ 2) / (20 * τ)) := by ring
     linarith
 
+/-- **Surface-level Proposition 2.5(1) & (2)** wired directly to `F1`'s `BoundedGeometry3Data`,
+`F2`'s `EmbeddedSurface`/`meanCurvVec`, and `P1_0`'s `SatisfiesHessianComp`/`mkSurfaceFrameAt`! -/
+theorem prop25_on_embedded_surface
+    {N : Type*} [MetricSpace N] [ChartedSpace E3 N]
+    [IsManifold 𝓘(ℝ, E3) ∞ N]
+    [RiemannianBundle (fun x : N => TangentSpace 𝓘(ℝ, E3) x)]
+    [IsContMDiffRiemannianBundle 𝓘(ℝ, E3) ∞ E3 (fun x : N => TangentSpace 𝓘(ℝ, E3) x)]
+    [IsContMDiffRiemannianBundle 𝓘(ℝ, E3) 1 E3 (fun x : N => TangentSpace 𝓘(ℝ, E3) x)]
+    [IsRiemannianManifold 𝓘(ℝ, E3) N] [CompleteSpace N] [ConnectedSpace N]
+    (G : BoundedGeometry3Data N) (hHess : SatisfiesHessianComp N G)
+    (C : SmoothCutoffProfile) (M : EmbeddedSurface N) (q : M.Dom) (x₀ : N) {τ : ℝ}
+    (hr : dist x₀ (M.embed q) < G.r₀) (hτ0 : 0 < τ) (hτ_le : τ ≤ G.r₀ ^ 2)
+    (radDirT : TangentSpace 𝓘(ℝ, E3) (M.embed q)) (hrad : ‖radDirT‖ = 1) :
+    let F := mkSurfaceFrameAt N G hHess M q x₀ hr radDirT hrad
+    boxStarW F τ ≥ ‖F.H + VDrift τ F‖ ^ 2 * wKernel (G.K 0) (dist x₀ (M.embed q)) τ ∧
+    boxStarPsiW C F τ ≥
+      (1 / 2) * psiCutoff N C G.r₀ x₀ (M.embed q) *
+        ‖F.H + VDrift τ F‖ ^ 2 * wKernel (G.K 0) (dist x₀ (M.embed q)) τ -
+      (C_cut / τ ^ 2) * Real.exp (-(G.r₀ ^ 2) / (20 * τ)) * annulusInd G.r₀ (dist x₀ (M.embed q)) :=
+  ⟨(prop25_pointwise_supersol (G.hK_nonneg 0) G.hr₀_pos G.hr₀_curv dist_nonneg hr hτ0 _).1,
+   prop25_cutoff_young_absorption C (G.hK_nonneg 0) G.hr₀_pos G.hr₀_curv dist_nonneg hr hτ0 hτ_le _⟩
+
 /-- Product-rule identity `(2.13)`: `boxStarPsiW` equals `boxStarAmbient` evaluated on
-the product `ψ_{x₀} w_{(x₀,t₀)}`, verifying consistency between `(2.11)` and `(2.13)`. -/
-theorem boxStarPsiW_eq_boxStarAmbient (C : RadialCutoffData) {K₀ r₀ r : ℝ}
+the product `ψ_{x₀} w_{(x₀,t₀)}`. -/
+theorem boxStarPsiW_eq_boxStarAmbient (C : SmoothCutoffProfile) {K₀ r₀ r : ℝ}
     (F : SurfaceFrameAt K₀ r₀ r) (τ : ℝ) :
     boxStarPsiW C F τ =
       boxStarAmbient
@@ -1031,10 +765,7 @@ theorem boxStarPsiW_eq_boxStarAmbient (C : RadialCutoffData) {K₀ r₀ r : ℝ}
   ring
 
 /-- Equation `(7.4)` (geodesic-sphere mean curvature comparison): for a geodesic sphere
-`S_g(p, r)` (`0 < r ≤ r₀`, `K₀ r₀^2 ≤ 1/100`) whose tangent frame `e₁, e₂` is orthogonal to
-the radial unit vector `∂_r`, `Hess_g(r)` obeys
-`1.99 / r ≤ Hess_g(r)(e₁, e₁) + Hess_g(r)(e₂, e₂) ≤ 2.01 / r`,
-giving the classical shrinking speed `3.98 ≤ -d/dt (r^2) ≤ 4.02` used in Lemma 7.1. -/
+`S_g(p, r)` (`0 < r ≤ r₀`, `K₀ r₀^2 ≤ 1/100`), `1.99 / r ≤ H_{S_g} ≤ 2.01 / r`. -/
 theorem geodesic_sphere_mean_curvature_bounds {K₀ r₀ r : ℝ}
     (hK₀ : 0 ≤ K₀) (hr0 : 0 < r) (hr_le : r ≤ r₀) (hKr₀ : K₀ * r₀ ^ 2 ≤ 1 / 100)
     (F : SurfaceFrameAt K₀ r₀ r)
@@ -1061,6 +792,6 @@ theorem geodesic_sphere_mean_curvature_bounds {K₀ r₀ r : ℝ}
         ≤ (2 * 2.01) / (2 * r) := div_le_div_of_nonneg_right hnum (by positivity)
       _ = 2.01 / r := by field_simp [ne_of_gt hr0]
 
-end CurvedMCFMult1
+end CurvedMCFMult1.Part1
 
 end

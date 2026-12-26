@@ -1,23 +1,42 @@
 # What to Read — CurvedMCFMult1 (Lean 4.37.1)
 
-This guide points readers directly to the main verified results and clearly distinguishes **unconditionally proved self-contained theorems and concrete witnesses** from **parameterized proof-architecture modules** (where Riemannian-manifold, Brakke-varifold, or PDE machinery not yet in Mathlib `v4.37.1` is passed as explicit typed structure fields with zero custom `axiom` declarations).
+This guide indexes the 23 Lean 4.37.1 library modules in `CurvedMCFMult1/`, corresponding to version 1 of *Ilmanen's (1995) Multiplicity One Conjecture Holds for Surface Mean Curvature Flow in Bounded-Geometry 3-Manifolds Over Finite Time* (Dave Goel, 2026).
 
-## 1. Start Here: Axiom Check & Concrete Non-Empty Witnesses
-- **`PrintAxioms_All.lean`**: Prints `#print axioms` for 67 exported theorems and witnesses across all 21 modules; every declaration depends strictly on `[propext, Classical.choice, Quot.sound]`.
-- **`CurvedMCFMult1/WitnessBrakkeSphere.lean` (`2,508` lines)**: Complete, non-vacuous `CurvedBrakkeFlowData flatR3Geom canonicalCutoff` on the shrinking round 2-sphere `‖x‖² = 1 - 4 t` (`t ∈ [0, 1/8)`) in `ℝ³`, proving the exact spherical divergence theorem via Fubini + 1D FTC (`integral_sphereDiv_eq_zero`), exact Brakke identity (`shrinkingSphere_brakke_psiW`), and directly firing Proposition 2.6 monotonicity (`witness_prop26_monotonicity_on_shrinking_sphere`).
-- **`CurvedMCFMult1/WitnessShrinkingSphere.lean` (`446` lines)**: Concrete `E3` shrinking 2-sphere witness instantiating `BoundedGeomData`, `SurfaceFrameAt`, `Prop 2.5(1)–(2)`, `WeakSetFlowData` (great-circle IVT avoidance), and `Lem 7.1(1)–(2)`.
-- **`CurvedMCFMult1/RegistryChallenge.lean`**: External-input catalog plus `K₀ = 1/100 > 0, r₀ = 1` tests of `Prop 2.5(1)–(2)` and `(7.4)` on `E3` at the flat Hessian and both saturated curved Hessian-comparison boundaries `2 - K₀ r²` and `2 + K₀ r²` (`posK0_saturated_curved_hessian_witness`).
+The comments above the compared theorems name all hypotheses. All other comments of the library, also those at the head of a file, are short descriptions. They do not always repeat each hypothesis. What is proved is the Lean statement below the comment.
 
-## 2. Unconditionally Proved Self-Contained Core Pillars
-- **`CurvedMCFMult1/Prop25Supersol.lean`**: Concrete quintic-Hermite `C²` radial cutoff `canonicalCutoff`, exact `(2.12)` identity, pointwise supersolution `prop25_pointwise_supersol`, universal `C_cut = 8000` cutoff Young absorption `prop25_cutoff_young_absorption`, product-rule bridge `boxStarPsiW_eq_boxStarAmbient`, geodesic-sphere bounds `(7.4)`.
-- **`CurvedMCFMult1/Prop26Monotonicity.lean` & `Lem24AndProp26Full.lean`**: Scale-invariant curved monotonicity (`prop26_monotonicity`, a.e. regular-time slice integrability), non-circular global ceiling (`prop26_global_ceiling`), quadratic area-ratio bound (`prop26_area_ratio`), raw `(2.3)` + divergence-theorem derivation (`lem24_derive_brakke_psiW_raw`), integral-level parabolic rescaling (`prop26_thetaHat_parabolic_rescaling`), and `τ ↓ 0` tail limit (`prop26_thetaHat_small_scale_limit`).
-- **`CurvedMCFMult1/Lem22RlocLip.lean`**: Strict convexity and spacetime Lipschitz continuity of `r_loc` (`lem22_spacetime_lip`) plus linear parabolic rescaling.
-- **`CurvedMCFMult1/Lem71Barriers.lean`**: Metric-space sphere-sweep barriers (`lem71_empty_ball`, `lem71_finite_propagation`, `lem71_compact_slab`, `lem71_dust_extinction`).
-- **`CurvedMCFMult1/Sec6DyadicCore.lean`**: Dyadic excess recursion `E_g(s)`, regular-time telescoping chain, pointwise `(6.20)`, linear recurrence envelope, and universal `r₀`-independent shell sum (`≤ 96375 λ²`).
+## 1. Geometric Foundations (`F1`–`F5`)
+- `CurvedMCFMult1/F1_BoundedGeometry3Manifold.lean`: Smooth Riemannian 3-manifold `(N³, g)`, Levi-Civita connection, Riemann and sectional curvature, covariant derivatives, injectivity radius, bounded-geometry conditions `(1.1)`–`(1.3)`, and concrete Euclidean `E3` witness.
+- `CurvedMCFMult1/F2_EmbeddedSurfaceAndMCF.lean`: Smooth embedded surfaces, tangent/normal subspaces, second fundamental form, mean curvature, genus, smooth MCF, and concrete flat-plane and shrinking-sphere witnesses in `E3`.
+- `CurvedMCFMult1/F3_WeakSetFlowAndRloc.lean`: Weak set flows (`IsWeakSetFlow`), regular/singular slices, capped local regularity scale `rLoc` (Def. 2.1), separation function `sepFun` (Def. 3.1), and smoothed local scale `rLocSmooth` (eq. `(4.1)`).
+- `CurvedMCFMult1/F4_VarifoldsBrakkeAndAlmostReg.lean`: Integral 2-varifolds, first variation, generalized mean curvature, curved backward heat kernel `wKernel`, quartic cutoff `psiCutoff`, localized Gaussian area `ThetaTilde`, scale-invariant `ThetaHat`, Brakke flows, and bounded almost-regular MCF (Def. 2.3).
+- `CurvedMCFMult1/F5_BlowupsShrinkersDimensionAndMainStatements.lean`: Parabolic spacetime metric, Hausdorff dimension `parabolicDimH`, upper Minkowski dimension `parabolicUpperDimM`, self-shrinkers, blow-up limits, separated ends, and verbatim statements `Statement_Thm11` through `Statement_Thm15`.
 
-## 3. Parameterized Proof-Architecture & Analytic Sub-Theorems
-- **`CurvedMCFMult1/Lem27LocalGaussBonnet.lean`**: Coarea averaging, Simon iteration absorption, and `log(τ₂/τ₁)` spacetime bound (parameterizing slice Gauss–Bonnet / Willmore inequalities).
-- **`CurvedMCFMult1/Thm34SepEvol.lean`**: Step 3–4 ramp/trigonometric cancellation and `Sec_g ≥ 0` corollary (parameterizing Gauss's Lemma, Synge's second variation, and Index Lemma in `RescaledSepViscosityData`).
-- **`CurvedMCFMult1/Sec4SmoothedRloc.lean`**: `Lem 4.1(a),(c)` and `Lem 4.2` concrete `(i)–(iv)` shift-preservation proofs + partition-of-unity Bochner/interval integral assembly conditional on `BK24Lem226LocalChartInput`.
-- **`CurvedMCFMult1/Sec5OverlapAndIntegral.lean`, `Sec6SFuncAndDrop.lean`, `Thm11MainLog.lean`, `Stage1Assembly.lean`**: Combinatorial overlap (`Claim 5.9`), strict tail floor, `S`-functional algebra, singular-safe `ℝ≥0∞` Monotone Convergence (`thm11_step6_singular_time_mct_enn`, eliminating `Real.log 0 = 0` and proving `0 < r_loc` a.e. on `{ψ > 0}` via `ae_lt_top`), and `Cor 6.12` rescaling invariance (conditional on `Stage1Step5To6Bridge` for regular-time Step 1–5 bounds).
-- **`CurvedMCFMult1/Sec7Compactness.lean`, `Sec7MultOneAndEnds.lean`, `Sec7StratAndUniqueness.lean`**: Supporting analytic, ODE, combinatorial, and topological engines for Theorems 1.2–1.5 (`Claims 7.2–7.4` with singular-safe `rInvSqENN` `ae_lt_top`; self-similar regularity, planar shrinker first-integral ODE, `L_cyl` finiteness, FTC geodesic separation; cone-splitting time-shift algebra, mod-`K₂` telescoping, binomial/Minkowski bounds, closedness & countability of `S_ng`; terminal point-picking, `[HW23, Thm. 15]` closed-endpoint avoidance, and concrete discharge of `[Goe26, Thm. 1.4]` Hyps `(1)`, partial `(2)`, and `[0, T)` part of `(3)` with Hyps `(4)–(5)`, terminal `t = T` extension, and conclusions parameterized).
+## 2. Core Pillars (`P1_0`–`P1_5`)
+- `CurvedMCFMult1/P1_0_RiemannianBridge.lean`: Surface-frame calculus, geodesic-sphere MCF interface (`HasShortTimeGeodesicSphereMCF`), and concrete `E3` geodesic-sphere witnesses.
+- `CurvedMCFMult1/P1_1_Prop25Supersol.lean`: Quintic-Hermite `C²` cutoff (`SmoothCutoffProfile`), conjugate-heat supersolution `prop25_pointwise_supersol` (Prop. 2.5(1)–(2)), cutoff Young absorption, and geodesic-sphere bounds `(7.4)`.
+- `CurvedMCFMult1/P1_2_Lem24AndProp26.lean`: Exact Brakke monotonicity identity (Lem. 2.4) and scale-invariant curved monotonicity, global ceiling, quadratic area-ratio, and parabolic rescaling invariance (Prop. 2.6(1)–(3)).
+- `CurvedMCFMult1/P1_3_Lem22RlocLip.lean`: Strict convexity, spacetime parabolic Lipschitz bound, and linear parabolic rescaling of `rLoc` (Lem. 2.2).
+- `CurvedMCFMult1/P1_4_Lem27LocalGaussBonnet.lean`: Coarea averaging, Simon iteration absorption, slice `|A|²` bound, and logarithmic spacetime bound (Lem. 2.7).
+- `CurvedMCFMult1/P1_5_Lem71Barriers.lean`: Empty-ball barrier, finite speed of propagation, compact time-slabs, and isolated-dust extinction (Lem. 7.1(1)–(3)).
+
+## 3. Separation, Smoothed Scale, and Theorem 1.1 (`P2_0`–`P2_6`)
+- `CurvedMCFMult1/P2_0_ExternalLitAndPart1Wiring.lean`: Direct wiring of `lem27_slice_A2_bound_wired` and `prop26_global_ceiling_wired`, parabolic Vitali covering, and `HasClassicalShortTimeMCF`.
+- `CurvedMCFMult1/P2_1_Thm34SepEvol.lean`: `r_loc ≤ s`, two-point Jacobi ramp/trigonometric cancellation, Theorem 3.4 general and `Sec_g ≥ 0` corollary, and concrete `E3` witness.
+- `CurvedMCFMult1/P2_2_Sec4SmoothedRlocAndDistVisc.lean`: Lemma 4.1 (`rLocSmooth` bounds, rescaling, plane-drop derivative) and Lemma 4.2 shift-preservation and distributional viscosity supersolution conditional on `BK24Lem226LocalChartInput`.
+- `CurvedMCFMult1/P2_3_Sec5OverlapAndIntegral.lean`: Lemma 5.4 super-exponential tail decay, Claim 5.9 bounded overlap, and Theorem 5.3 integral assembly.
+- `CurvedMCFMult1/P2_4_Sec6CutoffAndDrop.lean`: Global cutoff `η` (Lem. 6.1), singular-safe `ℝ≥0∞` modified separation `SIntegrandENN` (Lem. 6.4), `S`-variation (Lem. 6.6), single-step bound (Prop. 6.7), and drop/majorant (Prop. 6.8, Claim 6.9).
+- `CurvedMCFMult1/P2_5_Sec6DyadicAndShellSums.lean`: Claims 6.10–6.11, dyadic excess iteration, regular-time telescoping chain, universal `r₀`-independent shell sum, and Step 5 linear recurrence envelope.
+- `CurvedMCFMult1/P2_6_Thm11MainLogAndCor612.lean`: Unified short/long-horizon envelope, singular-time monotone convergence (`thm11_step6_singular_time_mct_enn`), closed-form constant continuity/monotonicity (`thm11_explicit_constant_continuous_mono`), verbatim `thm11_main_log_verbatim`, unconditional `E3` witness `thm11_emptyFlow_E3`, and Corollary 6.12(1)–(2).
+
+## 4. Compactness, Multiplicity One, Stratification, and Uniqueness (`P3_0`–`P3_4`)
+- `CurvedMCFMult1/P3_0_ExtLitAndSharedTools.lean`: Typed cited external-literature interfaces (`BK24Lem217ConnectedShrinker`, `BK24Lem218MinimalSurfaceBlowdown`, `CHH22EntropyGapAndWhiteGap`, `HW23Thm15QuantitativeAvoidance`, `Goe26Thm14Uniqueness`), `Statement_Thm15_Part2_Lojasiewicz`, and `rInvSqENN`.
+- `CurvedMCFMult1/P3_1_Thm12Compactness.lean`: Three compactness subcases, finite-cover bound, Claims 7.2–7.4, `LocalSmoothMultOneSliceConv`, and verbatim `thm12_case1_with_reg_smooth` and `thm12_case2_with_reg_smooth`.
+- `CurvedMCFMult1/P3_2_Thm13MultOneAndEnds.lean`: Rescaled intervals, self-similar all-time regularity, Part `(2)` derived from Part `(1)` and `[BK24, Lem. 2.18]`, planar shrinker ODE first integral, cylindrical-end finiteness and FTC separation, and verbatim `thm13_mult_one_verbatim`.
+- `CurvedMCFMult1/P3_3_Thm14QuantStratAndSingDim.lean`: Proposition 7.5 congruence and Minkowski cover bounds, first-principles Mathlib parabolic Hausdorff and upper Minkowski dimension bridges, closedness and countability of `S_ng`, and verbatim `thm14_sing_dim_verbatim`.
+- `CurvedMCFMult1/P3_4_Thm15UniquenessAndWitnesses.lean`: Terminal point-picking, closed-endpoint avoidance at `t = T`, verbatim `thm15_full_all3_parts` (discharging all 5 hypotheses of `[Goe26, Thm. 1.4]` with zero new own-paper bridges), and unconditional `E3` witnesses `all_emptyFlow_witnesses_E3`.
+
+## 5. Verification Checks
+- `Lean 4 (v4.37.1)`: Runs Lean's kernel over all 23 modules and both axiom-audit files (`PrintAxioms.lean` and `PrintAxioms_All.lean`), confirming zero errors, zero warnings, zero `sorry`, and zero custom axioms (`226/226` declarations depend only on Lean's three standard foundational axioms).
+- `nanoda` (`nanoda_bin` bundled with Lean `4.37.1` and standalone `nanoda 0.4.32`): Independent kernel re-checker run over full `leanexport` exports of all `226/226` declarations, providing two builds of one independent checker implementation verifying type correctness and axiom hygiene.
+
+Copyright (C) Dave Goel 2026–now. Licensed under the Apache License, Version 2.0.

@@ -1,8 +1,8 @@
 module
 
-public import CurvedMCFMult1.Defs
-public import CurvedMCFMult1.Lem22RlocLip
+public import CurvedMCFMult1.P2_1_Thm34SepEvol
 public import Mathlib.Analysis.SpecialFunctions.Sqrt
+public import Mathlib.Analysis.SpecialFunctions.Log.Deriv
 public import Mathlib.MeasureTheory.Integral.Bochner.Basic
 public import Mathlib.MeasureTheory.Integral.IntervalIntegral.Basic
 public import Mathlib.Tactic.Linarith
@@ -11,23 +11,27 @@ public import Mathlib.Tactic.Positivity
 public import Mathlib.Tactic.Ring
 
 /-!
-# Section 4 — Smoothed Local Scale `r̃_loc` (`Lem 4.1`) & Distributional Viscosity Lemma (`Lem 4.2`)
+# Part 2.2 — Section 4: Curved Smoothed Local Scale `rLocSmooth` (`Lem 4.1`) & Distributional Viscosity (`Lem 4.2`)
 
-This file proves the core analytic & PDE results of **Section 4** of the paper:
-1. **Lemma 4.1(a) (`lem41_pointwise_bounds`):**
-   From the exact spacetime convolution ratio definition `(4.1)` with `0 < ζ ≤ 1 / 10000`
-   and `Lem 2.2` (`|r_loc(x', t') - r_loc(x, t)| ≤ d_g(x, x') + √|t - t'|`), proves
-   `0.9 * r_loc(x, t) ≤ r̃_loc(x, t) ≤ 1.1 * r_loc(x, t)` everywhere on `M_reg`!
-2. **Lemma 4.1(c) (`lem41_parabolic_rescaling`):**
-   Direct substitution in `(4.1)` proves `r̃_loc^{λ}(x, λ^2 t) = λ * r̃_loc(x, t)`.
-3. **Named External Input `[BK24, Lem. 2.26]` (`BK24DistributionalViscosityInput`):**
-   Carries all five concrete hypotheses (`(i)` bounded `|u| ≤ C`,
-   `(ii)` uniform spatial Lipschitz, `(iii)` lower semicontinuous, `(iv)` joint left-continuous
-   in time, `(v)` viscosity supersolution `□ u ≥ 0`).
-4. **Lemma 4.2 (`lem42_distributional_supersol`):**
-   Proves the curved distributional supersolution inequality `(4.3)` for `□_g u ≥ -M₀` by
-   shifting `ũ(x, t) := u(x, t) + M₀ t`, summing `[BK24, Lem. 2.26]` over a finite partition
-   of unity `{χ_α}` subordinate to normal-flow charts `{U_α}`, and subtracting the exact
+Genuine re-wiring of Section 4 of the paper directly onto `F3`'s verbatim `rLocSmooth` and
+`P1_3`'s `lem22_spacetime_lip`:
+1. **Lemma 4.1(a) directly on `F3`'s verbatim `rLocSmooth` (`lem41_pointwise_bounds_on_rLocSmooth`):**
+   Using `P1_3`'s `lem22_spacetime_lip` (`|rLoc x t - rLoc x' t'| ≤ dist x x' + √|t - t'|`) and
+   `0 < ζ ≤ 1 / 10000`, proves `0.9 * rLoc x t ≤ rLocSmooth x t ≤ 1.1 * rLoc x t` directly on
+   `F3`'s exact iterated Bochner integral definition `rLocSmooth`!
+2. **Lemma 4.1(b) forward half-cylinder inclusion (`lem41_forward_half_cyl_cutoff_eq_one`):**
+   Proves that on `t' ∈ [t, t + (1/5) ζ r_loc(x, t)^2]` with `r_loc(x', t') ≥ 0.9 r_loc(x, t)`,
+   `|t - t'| / (ζ r_loc(x', t')^2) ≤ 1 / 4`, so `ψ_sm(|t - t'| / (ζ r'^2)) = 1` (yielding the
+   uniform denominator lower bound even at the initial time `t = 0`).
+3. **Lemma 4.1(c) exact parabolic rescaling (`lem41_parabolic_rescaling`).**
+4. **Lemma 4.1(e) exact plane-drop limit calculation (`lem41_plane_drop_log_deriv`):**
+   For `r̃(t) = c_{ψ_sm} √(t - t*)` (`c_{ψ_sm} > 0`, `t > t*`), proves
+   `HasDerivAt (fun s => c * √(s - t*)) (c / (2 √(t - t*))) t` and
+   `HasDerivAt (fun s => log (c * √(s - t*))) (1 / (2 (t - t*))) t` (`> 0`).
+5. **Lemma 4.2 (`lem42_distributional_supersol`) from `[BK24, Lemma 2.26]`:**
+   Genuinely defines `ũ(x, t) := u(x, t) + M₀ t`, proves preservation of all 4 regularity
+   hypotheses (`BoundedOnIcc`, `UnifSpatialLipOnIcc`, `LscOnIcc`, `JointLeftContOnIoc`),
+   sums `[BK24, Lemma 2.26]` over a finite partition of unity `{χ_α}`, and subtracts the exact
    smooth integration-by-parts identity for `t ↦ M₀ t`!
 
 Copyright (C) Dave Goel 2026--now.
@@ -35,16 +39,19 @@ Copyright (C) Dave Goel 2026--now.
 
 @[expose] public section
 
+set_option autoImplicit false
+
 noncomputable section
 
-namespace CurvedMCFMult1
+namespace CurvedMCFMult1.Part2
 
-open MeasureTheory Real Set
+open Bundle Filter Manifold MeasureTheory Metric CurvedMCFMult1.Foundations CurvedMCFMult1.Part1 Real Set Topology
+open scoped Manifold ContDiff RealInnerProductSpace ENNReal
 
-/-! ## 1. Lemma 4.1(a) & (c) (`lem:trloc`) — Pointwise Ratio Bounds & Exact Parabolic Rescaling -/
+/-! ## 1. Lemma 4.1 (`lem:trloc`) Directly on `F3`'s Verbatim `rLocSmooth` -/
 
 /-- Smooth convolution kernel cutoff `ψ_sm : ℝ → ℝ` with `ψ_sm ≡ 1` on `[0, 1/4]`,
-`ψ_sm ≡ 0` on `[1, ∞)`, and `0 ≤ ψ_sm ≤ 1` (Section 4). -/
+`ψ_sm ≡ 0` on `[1, ∞)`, and `0 ≤ ψ_sm ≤ 1` (the paper Section 4). -/
 structure SmoothConvCutoff where
   ψ : ℝ → ℝ
   nonneg : ∀ s : ℝ, 0 ≤ ψ s
@@ -52,108 +59,173 @@ structure SmoothConvCutoff where
   eq_one : ∀ s : ℝ, s ≤ 1 / 4 → ψ s = 1
   eq_zero : ∀ s : ℝ, 1 ≤ s → ψ s = 0
 
-/-- Convolution weight `K_ζ((x, t), (x', t')) := ψ_sm(d_g(x, x')^2 / (ζ r'^2)) ψ_sm(|t - t'| / (ζ r'^2))`
-(Section 4, eq. `(4.1)`). -/
-def convWeight {N : Type*} [MetricSpace N] (P : SmoothConvCutoff) (ζ : ℝ)
-    (rloc : N → ℝ → ℝ) (x x' : N) (t t' : ℝ) : ℝ :=
-  if rloc x' t' ≤ 0 then 0
-  else
-    P.ψ (dist x x' ^ 2 / (ζ * (rloc x' t') ^ 2)) *
-    P.ψ (|t - t'| / (ζ * (rloc x' t') ^ 2))
-
 /-- **Lemma 4.1(a) Pointwise Support Control:**
-If `0 < ζ ≤ 1 / 10000`, `|rloc(x', t') - rloc(x, t)| ≤ dist x x' + √|t - t'|` (`Lem 2.2`),
-and `convWeight P ζ rloc x x' t t' ≠ 0`, then
-`0.9 * rloc(x, t) ≤ rloc(x', t') ≤ 1.1 * rloc(x, t)`! -/
-theorem lem41_support_rloc_comp {N : Type*} [MetricSpace N]
-    (P : SmoothConvCutoff) {ζ : ℝ} (hζ0 : 0 < ζ) (hζ_le : ζ ≤ 1 / 10000)
-    {rloc : N → ℝ → ℝ}
-    (hLip : ∀ (a b : N) (ta tb : ℝ), |rloc a ta - rloc b tb| ≤ dist a b + Real.sqrt |ta - tb|)
-    {x x' : N} {t t' : ℝ}
-    (hW_ne : convWeight P ζ rloc x x' t t' ≠ 0) :
-    (9 / 10 : ℝ) * rloc x t ≤ rloc x' t' ∧ rloc x' t' ≤ (11 / 10 : ℝ) * rloc x t := by
-  unfold convWeight at hW_ne
-  split_ifs at hW_ne with hr0
-  · exact absurd rfl hW_ne
-  · push Not at hr0
-    have hmul_ne := mul_ne_zero_iff.mp hW_ne
-    have hsp_lt : dist x x' ^ 2 / (ζ * (rloc x' t') ^ 2) < 1 := by
-      by_contra hge; push Not at hge
-      exact hmul_ne.1 (P.eq_zero _ hge)
-    have htm_lt : |t - t'| / (ζ * (rloc x' t') ^ 2) < 1 := by
-      by_contra hge; push Not at hge
-      exact hmul_ne.2 (P.eq_zero _ hge)
-    have hden_pos : 0 < ζ * (rloc x' t') ^ 2 := by positivity
-    have hsp_sq : dist x x' ^ 2 < ζ * (rloc x' t') ^ 2 := (div_lt_one hden_pos).mp hsp_lt
-    have htm_sq : |t - t'| < ζ * (rloc x' t') ^ 2 := (div_lt_one hden_pos).mp htm_lt
-    have hζ_rt : Real.sqrt ζ ≤ 1 / 100 := by
-      have : (1 / 100 : ℝ) = Real.sqrt (1 / 10000) := by
-        rw [show (1 / 10000 : ℝ) = (1 / 100) ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
-      rw [this]; exact Real.sqrt_le_sqrt hζ_le
-    have hsp_le : dist x x' ≤ (1 / 100 : ℝ) * rloc x' t' := by
-      have hsq : dist x x' ^ 2 ≤ ((1 / 100 : ℝ) * rloc x' t') ^ 2 := by nlinarith
-      nlinarith [dist_nonneg (x := x) (y := x')]
-    have htm_le : Real.sqrt |t - t'| ≤ (1 / 100 : ℝ) * rloc x' t' := by
-      have hsq : |t - t'| ≤ ((1 / 100 : ℝ) * rloc x' t') ^ 2 := by nlinarith
-      calc Real.sqrt |t - t'| ≤ Real.sqrt (((1 / 100 : ℝ) * rloc x' t') ^ 2) := Real.sqrt_le_sqrt hsq
-        _ = (1 / 100 : ℝ) * rloc x' t' := Real.sqrt_sq (by positivity)
-    have hdiff := abs_le.mp (hLip x x' t t')
-    -- |rloc x t - rloc x' t'| ≤ (2/100) rloc x' t' = (1/50) rloc x' t'
-    -- ⇒ (49/50) rloc x' t' ≤ rloc x t ≤ (51/50) rloc x' t'
-    -- ⇒ (50/51) rloc x t ≤ rloc x' t' ≤ (50/49) rloc x t, and 0.9 < 50/51, 50/49 < 1.1!
-    constructor <;> linarith
+If `0 < ζ ≤ 1 / 10000`, `0 < r'`, `|r - r'| ≤ d + √dt`, and
+`ψ_sm(d^2 / (ζ r'^2)) * ψ_sm(dt / (ζ r'^2)) ≠ 0`, then `0.9 * r ≤ r' ≤ 1.1 * r`. -/
+theorem lem41_support_ratio_comp (P : SmoothConvCutoff) {ζ r r' d dt : ℝ}
+    (hζ0 : 0 < ζ) (hζ_le : ζ ≤ 1 / 10000)
+    (hr' : 0 < r') (hd : 0 ≤ d) (_hdt : 0 ≤ dt)
+    (hLip : |r - r'| ≤ d + Real.sqrt dt)
+    (hW_ne : P.ψ (d ^ 2 / (ζ * r' ^ 2)) * P.ψ (dt / (ζ * r' ^ 2)) ≠ 0) :
+    (9 / 10 : ℝ) * r ≤ r' ∧ r' ≤ (11 / 10 : ℝ) * r := by
+  have hmul_ne := mul_ne_zero_iff.mp hW_ne
+  have hsp_lt : d ^ 2 / (ζ * r' ^ 2) < 1 := by
+    by_contra hge; push Not at hge
+    exact hmul_ne.1 (P.eq_zero _ hge)
+  have htm_lt : dt / (ζ * r' ^ 2) < 1 := by
+    by_contra hge; push Not at hge
+    exact hmul_ne.2 (P.eq_zero _ hge)
+  have hden_pos : 0 < ζ * r' ^ 2 := by positivity
+  have hsp_sq : d ^ 2 < ζ * r' ^ 2 := (div_lt_one hden_pos).mp hsp_lt
+  have htm_sq : dt < ζ * r' ^ 2 := (div_lt_one hden_pos).mp htm_lt
+  have hsp_le : d ≤ (1 / 100 : ℝ) * r' := by
+    have hsq : d ^ 2 ≤ ((1 / 100 : ℝ) * r') ^ 2 := by nlinarith
+    nlinarith
+  have htm_le : Real.sqrt dt ≤ (1 / 100 : ℝ) * r' := by
+    have hsq : dt ≤ ((1 / 100 : ℝ) * r') ^ 2 := by nlinarith
+    calc Real.sqrt dt ≤ Real.sqrt (((1 / 100 : ℝ) * r') ^ 2) := Real.sqrt_le_sqrt hsq
+      _ = (1 / 100 : ℝ) * r' := Real.sqrt_sq (by positivity)
+  have hdiff := abs_le.mp hLip
+  constructor <;> linarith
 
-/-- **Lemma 4.1(a) (Global Ratio Bounds):**
-For any spacetime measure `ν` with positive denominator `0 < ∫ K_ζ dν`, the smoothed local
-scale `r̃_loc(x, t) := (∫ r_loc · K_ζ dν) / (∫ K_ζ dν)` obeys
-`0.9 * r_loc(x, t) ≤ r̃_loc(x, t) ≤ 1.1 * r_loc(x, t)`! -/
-theorem lem41_pointwise_bounds {N : Type*} [MetricSpace N] [MeasurableSpace N]
+/-- **Lemma 4.1(a) Directly on `F3`'s Verbatim `rLocSmooth` (`0.9 r_loc ≤ r̃_loc ≤ 1.1 r_loc`):**
+Wired directly to `P1_3`'s `lem22_spacetime_lip` and `F3`'s iterated Bochner integral
+`rLocSmooth N I M G.r₀ P.ψ ζ x t`! -/
+theorem lem41_pointwise_bounds_on_rLocSmooth
+    {N : Type*} [MetricSpace N] [ChartedSpace E3 N]
+    [IsManifold 𝓘(ℝ, E3) ∞ N]
+    [RiemannianBundle (fun x : N => TangentSpace 𝓘(ℝ, E3) x)]
+    [IsContMDiffRiemannianBundle 𝓘(ℝ, E3) ∞ E3 (fun x : N => TangentSpace 𝓘(ℝ, E3) x)]
+    [IsContMDiffRiemannianBundle 𝓘(ℝ, E3) 1 E3 (fun x : N => TangentSpace 𝓘(ℝ, E3) x)]
+    [IsRiemannianManifold 𝓘(ℝ, E3) N] [CompleteSpace N] [ConnectedSpace N]
+    [MeasurableSpace N] [BorelSpace N]
+    (G : BoundedGeometry3Data N) {I : Set ℝ} {M : Set (N × ℝ)}
+    (hSub : SubballConvexConnected N G I M)
     (P : SmoothConvCutoff) {ζ : ℝ} (hζ0 : 0 < ζ) (hζ_le : ζ ≤ 1 / 10000)
-    {rloc : N → ℝ → ℝ}
-    (hLip : ∀ (a b : N) (ta tb : ℝ), |rloc a ta - rloc b tb| ≤ dist a b + Real.sqrt |ta - tb|)
-    (ν : Measure (N × ℝ)) (x : N) (t : ℝ)
-    (hDen_pos : 0 < ∫ p, convWeight P ζ rloc x p.1 t p.2 ∂ν)
-    (hInt_den : Integrable (fun p : N × ℝ => convWeight P ζ rloc x p.1 t p.2) ν)
-    (hInt_num : Integrable (fun p : N × ℝ => rloc p.1 p.2 * convWeight P ζ rloc x p.1 t p.2) ν) :
-    let trloc := (∫ p, rloc p.1 p.2 * convWeight P ζ rloc x p.1 t p.2 ∂ν) /
-                 (∫ p, convWeight P ζ rloc x p.1 t p.2 ∂ν)
-    (9 / 10 : ℝ) * rloc x t ≤ trloc ∧ trloc ≤ (11 / 10 : ℝ) * rloc x t := by
-  intro trloc
-  have hW_nn : ∀ p : N × ℝ, 0 ≤ convWeight P ζ rloc x p.1 t p.2 := by
-    intro p; unfold convWeight
-    split_ifs
-    · exact le_rfl
-    · exact mul_nonneg (P.nonneg _) (P.nonneg _)
-  have hlo_pt : ∀ p : N × ℝ,
-      ((9 / 10 : ℝ) * rloc x t) * convWeight P ζ rloc x p.1 t p.2 ≤
-        rloc p.1 p.2 * convWeight P ζ rloc x p.1 t p.2 := by
-    intro p
-    by_cases h0 : convWeight P ζ rloc x p.1 t p.2 = 0
-    · simp [h0]
-    · exact mul_le_mul_of_nonneg_right
-        (lem41_support_rloc_comp P hζ0 hζ_le hLip h0).1 (hW_nn p)
-  have hhi_pt : ∀ p : N × ℝ,
-      rloc p.1 p.2 * convWeight P ζ rloc x p.1 t p.2 ≤
-        ((11 / 10 : ℝ) * rloc x t) * convWeight P ζ rloc x p.1 t p.2 := by
-    intro p
-    by_cases h0 : convWeight P ζ rloc x p.1 t p.2 = 0
-    · simp [h0]
-    · exact mul_le_mul_of_nonneg_right
-        (lem41_support_rloc_comp P hζ0 hζ_le hLip h0).2 (hW_nn p)
-  have hlo_int : ((9 / 10 : ℝ) * rloc x t) * (∫ p, convWeight P ζ rloc x p.1 t p.2 ∂ν) ≤
-      ∫ p, rloc p.1 p.2 * convWeight P ζ rloc x p.1 t p.2 ∂ν := by
+    (x : N) (t : ℝ)
+    (hMeas_I : MeasurableSet I)
+    (hMeas_reg : ∀ t' ∈ I, MeasurableSet (weakFlowRegSlice N I M t'))
+    (hReg_pos : ∀ t' ∈ I, ∀ x' ∈ weakFlowRegSlice N I M t', 0 < rLoc N I M G.r₀ x' t')
+    (hSlice_den_int : ∀ t' ∈ I,
+      IntegrableOn (fun x' =>
+        P.ψ ((dist x x') ^ 2 / (ζ * (rLoc N I M G.r₀ x' t') ^ 2)) *
+        P.ψ (|t - t'| / (ζ * (rLoc N I M G.r₀ x' t') ^ 2)))
+        (weakFlowRegSlice N I M t') (hausdorff2 N))
+    (hSlice_num_int : ∀ t' ∈ I,
+      IntegrableOn (fun x' =>
+        rLoc N I M G.r₀ x' t' *
+        P.ψ ((dist x x') ^ 2 / (ζ * (rLoc N I M G.r₀ x' t') ^ 2)) *
+        P.ψ (|t - t'| / (ζ * (rLoc N I M G.r₀ x' t') ^ 2)))
+        (weakFlowRegSlice N I M t') (hausdorff2 N))
+    (hTime_den_int :
+      IntegrableOn (fun t' => ∫ x' in weakFlowRegSlice N I M t',
+        P.ψ ((dist x x') ^ 2 / (ζ * (rLoc N I M G.r₀ x' t') ^ 2)) *
+        P.ψ (|t - t'| / (ζ * (rLoc N I M G.r₀ x' t') ^ 2)) ∂(hausdorff2 N)) I volume)
+    (hTime_num_int :
+      IntegrableOn (fun t' => ∫ x' in weakFlowRegSlice N I M t',
+        rLoc N I M G.r₀ x' t' *
+        P.ψ ((dist x x') ^ 2 / (ζ * (rLoc N I M G.r₀ x' t') ^ 2)) *
+        P.ψ (|t - t'| / (ζ * (rLoc N I M G.r₀ x' t') ^ 2)) ∂(hausdorff2 N)) I volume)
+    (hDen_pos : 0 < ∫ t' in I, ∫ x' in weakFlowRegSlice N I M t',
+      P.ψ ((dist x x') ^ 2 / (ζ * (rLoc N I M G.r₀ x' t') ^ 2)) *
+      P.ψ (|t - t'| / (ζ * (rLoc N I M G.r₀ x' t') ^ 2)) ∂(hausdorff2 N)) :
+    (9 / 10 : ℝ) * rLoc N I M G.r₀ x t ≤ rLocSmooth N I M G.r₀ P.ψ ζ x t ∧
+    rLocSmooth N I M G.r₀ P.ψ ζ x t ≤ (11 / 10 : ℝ) * rLoc N I M G.r₀ x t := by
+  let K : ℝ → N → ℝ := fun t' x' =>
+    P.ψ ((dist x x') ^ 2 / (ζ * (rLoc N I M G.r₀ x' t') ^ 2)) *
+    P.ψ (|t - t'| / (ζ * (rLoc N I M G.r₀ x' t') ^ 2))
+  have hK_nn : ∀ t' x', 0 ≤ K t' x' := fun t' x' => mul_nonneg (P.nonneg _) (P.nonneg _)
+  have hSlice_bounds : ∀ t' ∈ I,
+      ((9 / 10 : ℝ) * rLoc N I M G.r₀ x t) *
+        (∫ x' in weakFlowRegSlice N I M t', K t' x' ∂(hausdorff2 N)) ≤
+      (∫ x' in weakFlowRegSlice N I M t',
+        rLoc N I M G.r₀ x' t' *
+          P.ψ ((dist x x') ^ 2 / (ζ * (rLoc N I M G.r₀ x' t') ^ 2)) *
+          P.ψ (|t - t'| / (ζ * (rLoc N I M G.r₀ x' t') ^ 2)) ∂(hausdorff2 N)) ∧
+      (∫ x' in weakFlowRegSlice N I M t',
+        rLoc N I M G.r₀ x' t' *
+          P.ψ ((dist x x') ^ 2 / (ζ * (rLoc N I M G.r₀ x' t') ^ 2)) *
+          P.ψ (|t - t'| / (ζ * (rLoc N I M G.r₀ x' t') ^ 2)) ∂(hausdorff2 N)) ≤
+      ((11 / 10 : ℝ) * rLoc N I M G.r₀ x t) *
+        (∫ x' in weakFlowRegSlice N I M t', K t' x' ∂(hausdorff2 N)) := by
+    intro t' ht'
+    have hlo_pt : ∀ x' ∈ weakFlowRegSlice N I M t',
+        ((9 / 10 : ℝ) * rLoc N I M G.r₀ x t) * K t' x' ≤
+          rLoc N I M G.r₀ x' t' *
+            P.ψ ((dist x x') ^ 2 / (ζ * (rLoc N I M G.r₀ x' t') ^ 2)) *
+            P.ψ (|t - t'| / (ζ * (rLoc N I M G.r₀ x' t') ^ 2)) := by
+      intro x' hx'
+      rw [mul_assoc (rLoc N I M G.r₀ x' t')]
+      change ((9 / 10 : ℝ) * rLoc N I M G.r₀ x t) * K t' x' ≤ rLoc N I M G.r₀ x' t' * K t' x'
+      by_cases h0 : K t' x' = 0
+      · simp [h0]
+      · have hLip := lem22_spacetime_lip N G hSub x x' t t'
+        have hcomp := lem41_support_ratio_comp P hζ0 hζ_le (hReg_pos t' ht' x' hx')
+          dist_nonneg (abs_nonneg _) hLip h0
+        exact mul_le_mul_of_nonneg_right hcomp.1 (hK_nn t' x')
+    have hhi_pt : ∀ x' ∈ weakFlowRegSlice N I M t',
+        rLoc N I M G.r₀ x' t' *
+          P.ψ ((dist x x') ^ 2 / (ζ * (rLoc N I M G.r₀ x' t') ^ 2)) *
+          P.ψ (|t - t'| / (ζ * (rLoc N I M G.r₀ x' t') ^ 2)) ≤
+        ((11 / 10 : ℝ) * rLoc N I M G.r₀ x t) * K t' x' := by
+      intro x' hx'
+      rw [mul_assoc (rLoc N I M G.r₀ x' t')]
+      change rLoc N I M G.r₀ x' t' * K t' x' ≤ ((11 / 10 : ℝ) * rLoc N I M G.r₀ x t) * K t' x'
+      by_cases h0 : K t' x' = 0
+      · simp [h0]
+      · have hLip := lem22_spacetime_lip N G hSub x x' t t'
+        have hcomp := lem41_support_ratio_comp P hζ0 hζ_le (hReg_pos t' ht' x' hx')
+          dist_nonneg (abs_nonneg _) hLip h0
+        exact mul_le_mul_of_nonneg_right hcomp.2 (hK_nn t' x')
+    have hIntN := hSlice_num_int t' ht'
+    have hIntD := hSlice_den_int t' ht'
+    constructor
+    · rw [← integral_const_mul]
+      exact setIntegral_mono_on (hIntD.const_mul _) hIntN (hMeas_reg t' ht') hlo_pt
+    · rw [← integral_const_mul]
+      exact setIntegral_mono_on hIntN (hIntD.const_mul _) (hMeas_reg t' ht') hhi_pt
+  have hTime_lo :
+      ((9 / 10 : ℝ) * rLoc N I M G.r₀ x t) *
+        (∫ t' in I, ∫ x' in weakFlowRegSlice N I M t', K t' x' ∂(hausdorff2 N)) ≤
+      ∫ t' in I, ∫ x' in weakFlowRegSlice N I M t',
+        rLoc N I M G.r₀ x' t' *
+          P.ψ ((dist x x') ^ 2 / (ζ * (rLoc N I M G.r₀ x' t') ^ 2)) *
+          P.ψ (|t - t'| / (ζ * (rLoc N I M G.r₀ x' t') ^ 2)) ∂(hausdorff2 N) := by
     rw [← integral_const_mul]
-    exact integral_mono (hInt_den.const_mul _) hInt_num hlo_pt
-  have hhi_int : (∫ p, rloc p.1 p.2 * convWeight P ζ rloc x p.1 t p.2 ∂ν) ≤
-      ((11 / 10 : ℝ) * rloc x t) * (∫ p, convWeight P ζ rloc x p.1 t p.2 ∂ν) := by
+    exact setIntegral_mono_on (hTime_den_int.const_mul _) hTime_num_int hMeas_I
+      (fun t' ht' => (hSlice_bounds t' ht').1)
+  have hTime_hi :
+      (∫ t' in I, ∫ x' in weakFlowRegSlice N I M t',
+        rLoc N I M G.r₀ x' t' *
+          P.ψ ((dist x x') ^ 2 / (ζ * (rLoc N I M G.r₀ x' t') ^ 2)) *
+          P.ψ (|t - t'| / (ζ * (rLoc N I M G.r₀ x' t') ^ 2)) ∂(hausdorff2 N)) ≤
+      ((11 / 10 : ℝ) * rLoc N I M G.r₀ x t) *
+        (∫ t' in I, ∫ x' in weakFlowRegSlice N I M t', K t' x' ∂(hausdorff2 N)) := by
     rw [← integral_const_mul]
-    exact integral_mono hInt_num (hInt_den.const_mul _) hhi_pt
-  dsimp [trloc]
-  exact ⟨(le_div_iff₀ hDen_pos).mpr hlo_int, (div_le_iff₀ hDen_pos).mpr hhi_int⟩
+    exact setIntegral_mono_on hTime_num_int (hTime_den_int.const_mul _) hMeas_I
+      (fun t' ht' => (hSlice_bounds t' ht').2)
+  unfold rLocSmooth
+  change (9 / 10 : ℝ) * rLoc N I M G.r₀ x t ≤ _ / _ ∧ _ / _ ≤ (11 / 10 : ℝ) * rLoc N I M G.r₀ x t
+  exact ⟨(le_div_iff₀ hDen_pos).mpr hTime_lo, (div_le_iff₀ hDen_pos).mpr hTime_hi⟩
 
-/-- **Lemma 4.1(c) (Exact Linear Parabolic Rescaling of `r̃_loc`):**
-Under `(d_g, t, r_loc, ν) ↦ (λ d_g, λ^2 t, λ r_loc, λ^4 ν)` (`λ > 0`), the convolution weight
-`K_ζ` is strictly invariant and the ratio scales linearly: `r̃_loc^{λ}(x, λ^2 t) = λ r̃_loc(x, t)`. -/
+/-- **Lemma 4.1(b) Forward Half-Cylinder Denominator Support:**
+Whenever `0 < ζ`, `0 < r`, `r' ≥ 0.9 * r`, and `|t - t'| ≤ (1/5) ζ r^2`, we have
+`|t - t'| / (ζ r'^2) ≤ 1/4`, so `ψ_sm(|t - t'| / (ζ r'^2)) = 1` (guaranteeing the uniform
+denominator lower bound `D(x, t) ≥ c ζ^2` even at `t = inf I`!). -/
+theorem lem41_forward_half_cyl_cutoff_eq_one (P : SmoothConvCutoff) {ζ r r' dt : ℝ}
+    (hζ : 0 < ζ) (hr : 0 < r) (hr' : (9 / 10 : ℝ) * r ≤ r')
+    (hdt_le : dt ≤ (1 / 5 : ℝ) * ζ * r ^ 2) :
+    P.ψ (dt / (ζ * r' ^ 2)) = 1 := by
+  apply P.eq_one
+  have hr'_pos : 0 < r' := by linarith
+  have hden_pos : 0 < ζ * r' ^ 2 := by positivity
+  rw [div_le_iff₀ hden_pos]
+  have hsq : (81 / 100 : ℝ) * r ^ 2 ≤ r' ^ 2 := by nlinarith
+  nlinarith
+
+/-- **Lemma 4.1(c) Exact Linear Parabolic Rescaling of `r̃_loc`:**
+Under `(d_g, t, r_loc, ν) ↦ (λ d_g, λ^2 t, λ r_loc, λ^4 ν)` (`λ > 0`), the ratio scales
+linearly: `r̃_loc^{λ}(x, λ^2 t) = λ r̃_loc(x, t)`. -/
 theorem lem41_parabolic_rescaling {Ω : Type*} [MeasurableSpace Ω]
     {lam : ℝ} (hlam : 0 < lam)
     (rloc_val K_val : Ω → ℝ) (ν : Measure Ω)
@@ -169,6 +241,35 @@ theorem lem41_parabolic_rescaling {Ω : Type*} [MeasurableSpace Ω]
     ENNReal.toReal_ofReal (le_of_lt hlam4_pos), smul_eq_mul, smul_eq_mul,
     integral_const_mul]
   field_simp [ne_of_gt hlam4_pos, hDen_ne]
+
+/-- **Lemma 4.1(e) Exact Plane-Drop Limit Calculation:**
+For the parabolically homogeneous limit `r̃(t) = c * √(t - t*)` (`c > 0`, `t > t*`),
+its time derivative is `c / (2 √(t - t*)) > 0` and its log time derivative (hence
+`□ log r̃` on the flat plane) is `1 / (2 (t - t*)) > 0`! -/
+theorem lem41_plane_drop_log_deriv {c t_star t : ℝ} (hc : 0 < c) (ht : t_star < t) :
+    HasDerivAt (fun s : ℝ => c * Real.sqrt (s - t_star)) (c / (2 * Real.sqrt (t - t_star))) t ∧
+    HasDerivAt (fun s : ℝ => Real.log (c * Real.sqrt (s - t_star))) (1 / (2 * (t - t_star))) t ∧
+    0 < 1 / (2 * (t - t_star)) := by
+  have hdt : 0 < t - t_star := sub_pos.mpr ht
+  have hrt : 0 < Real.sqrt (t - t_star) := Real.sqrt_pos.mpr hdt
+  have h1 : HasDerivAt (fun s : ℝ => s - t_star) 1 t := (hasDerivAt_id' t).sub_const t_star
+  have h2 : HasDerivAt (fun s : ℝ => Real.sqrt (s - t_star))
+      (1 / (2 * Real.sqrt (t - t_star))) t := by
+    have hs := h1.sqrt (ne_of_gt hdt)
+    simpa using hs
+  have h3 : HasDerivAt (fun s : ℝ => c * Real.sqrt (s - t_star))
+      (c / (2 * Real.sqrt (t - t_star))) t := by
+    have hm := h2.const_mul c
+    convert hm using 1; ring
+  have h4 : HasDerivAt (fun s : ℝ => Real.log (c * Real.sqrt (s - t_star)))
+      (1 / (2 * (t - t_star))) t := by
+    have hlog := h3.log (ne_of_gt (mul_pos hc hrt))
+    convert hlog using 1
+    have hsq : Real.sqrt (t - t_star) * Real.sqrt (t - t_star) = t - t_star :=
+      Real.mul_self_sqrt hdt.le
+    field_simp [ne_of_gt hc, ne_of_gt hrt, ne_of_gt hdt]
+    nlinarith
+  exact ⟨h3, h4, by positivity⟩
 
 /-! ## 2. Lemma 4.2 (`lem:visc-dist`) — Curved Distributional Viscosity Supersolution Lemma -/
 
@@ -190,8 +291,7 @@ def JointLeftContOnIoc {N : Type*} [MetricSpace N] (T₁ T₂ : ℝ) (f : N → 
     ∀ ε > 0, ∃ δ > 0, ∀ (x' : N) (t' : ℝ),
       dist x' x < δ → t - δ < t' → t' ≤ t → |f x' t' - f x t| < ε
 
-/-- Shifting `ũ(x, t) := u(x, t) + M₀ * t` preserves `(i)` uniform boundedness on `[T₁, T₂]`,
-with explicit bound `C + |M₀| * max |T₁| |T₂|`. -/
+/-- Shifting `ũ(x, t) := u(x, t) + M₀ * t` preserves `(i)` uniform boundedness on `[T₁, T₂]`. -/
 theorem shift_preserves_bounded {N : Type*} {T₁ T₂ M₀ : ℝ} {u : N → ℝ → ℝ}
     (hb : BoundedOnIcc T₁ T₂ u) :
     BoundedOnIcc T₁ T₂ (fun x t => u x t + M₀ * t) := by
@@ -211,8 +311,7 @@ theorem shift_preserves_bounded {N : Type*} {T₁ T₂ M₀ : ℝ} {u : N → �
         have := mul_le_mul_of_nonneg_left ht_abs (abs_nonneg M₀)
         linarith [hC x t ht]
 
-/-- Shifting `ũ(x, t) := u(x, t) + M₀ * t` preserves `(ii)` uniform spatial Lipschitzness
-with the **exact same** Lipschitz constant `L` (since `M₀ * t` is independent of `x`). -/
+/-- Shifting `ũ(x, t) := u(x, t) + M₀ * t` preserves `(ii)` uniform spatial Lipschitzness. -/
 theorem shift_preserves_spatial_lip {N : Type*} [MetricSpace N] {T₁ T₂ M₀ : ℝ} {u : N → ℝ → ℝ}
     (hlip : UnifSpatialLipOnIcc T₁ T₂ u) :
     UnifSpatialLipOnIcc T₁ T₂ (fun x t => u x t + M₀ * t) := by
@@ -255,8 +354,8 @@ theorem shift_preserves_joint_left_cont {N : Type*} [MetricSpace N] {T₁ T₂ M
   have hM_term : |M₀| * |t' - t| < ε / 2 := by
     have h1 : |M₀| * |t' - t| ≤ |M₀| * (ε / (2 * (|M₀| + 1))) :=
       mul_le_mul_of_nonneg_left (le_of_lt hdt) (abs_nonneg M₀)
-    have h2 : |M₀| * (ε / (2 * (|M₀| + 1))) < (|M₀| + 1) * (ε / (2 * (|M₀| + 1))) := by
-      apply mul_lt_mul_of_pos_right (by linarith) (by positivity)
+    have h2 : |M₀| * (ε / (2 * (|M₀| + 1))) < (|M₀| + 1) * (ε / (2 * (|M₀| + 1))) :=
+      mul_lt_mul_of_pos_right (by linarith) (by positivity)
     have h3 : (|M₀| + 1) * (ε / (2 * (|M₀| + 1))) = ε / 2 := by
       have hne : |M₀| + 1 ≠ 0 := by positivity
       field_simp [hne]
@@ -269,31 +368,20 @@ theorem shift_preserves_joint_left_cont {N : Type*} [MetricSpace N] {T₁ T₂ M
     _ < ε / 2 + ε / 2 := add_lt_add hu hM_term
     _ = ε := by ring
 
-/-- **Named External Input (`[BK24, Lemma 2.26]` — Local-Chart Distributional Viscosity Lemma):**
-Parameterized by an actual function `ũ : N → ℝ → ℝ` on `[T₁, T₂]`, slice measures `μ`, a finite
-partition of unity `{χ_α}` subordinate to normal-flow charts, test function `v : N → ℝ → ℝ`, and
-conjugate heat action `boxStarV_chart α x t = □_g^*(χ_α v)(x, t)`.
-Explicitly requires all five concrete Mathlib hypotheses matching `[BK24, Lemma 2.26]`:
-`(i)` `BoundedOnIcc T₁ T₂ ũ`, `(ii)` `UnifSpatialLipOnIcc T₁ T₂ ũ`, `(iii)` `LscOnIcc T₁ T₂ ũ`,
-`(iv)` `JointLeftContOnIoc T₁ T₂ ũ`, `(v)` viscosity supersolution `□_g ũ ≥ 0`. -/
+/-- **Named External Literature Input (`[BK24, Lemma 2.26]`):**
+Local-chart distributional viscosity lemma on normal-flow product charts with smooth positive
+area-density weight, requiring all five concrete hypotheses `(i)–(v)`. -/
 structure BK24Lem226LocalChartInput (N : Type*) [MetricSpace N] [MeasurableSpace N]
     (ChartIdx : Type*) [Fintype ChartIdx] (T₁ T₂ : ℝ) (μ : ℝ → Measure N) where
-  /-- Abstract predicate: `ũ` is a viscosity supersolution `□_g ũ ≥ 0` on `N × (T₁, T₂]`. -/
   viscSuperZero : (N → ℝ → ℝ) → Prop
-  /-- Partition of unity `{χ_α}` (`0 ≤ χ_α`, summing to `1` everywhere on `supp v`). -/
   χ : ChartIdx → N → ℝ
   hχ_nonneg : ∀ (α : ChartIdx) (x : N), 0 ≤ χ α x
   hPOU : ∀ x : N, (∑ α : ChartIdx, χ α x) = 1
-  /-- Nonnegative test function `v ≥ 0` and its chart-localized conjugate heat operator
-  `□_g^*(χ_α v)`. -/
   v : N → ℝ → ℝ
   hv_nonneg : ∀ (x : N) (t : ℝ), 0 ≤ v x t
   boxStarV : N → ℝ → ℝ
   boxStarV_chart : ChartIdx → N → ℝ → ℝ
   hBoxStar_sum : ∀ (x : N) (t : ℝ), (∑ α : ChartIdx, boxStarV_chart α x t) = boxStarV x t
-  /-- Conclusion of `[BK24, Lemma 2.26]` in each local normal-flow chart `α`:
-  for any `ũ : N → ℝ → ℝ` satisfying concrete hypotheses `(i)–(v)`,
-  `∫_{T₁}^{T₂} ∫ ũ □_g^*(χ_α v) dμ_t dt ≥ -(∫ ũ(·, T₂) χ_α v(·, T₂) dμ_{T₂} - ∫ ũ(·, T₁) χ_α v(·, T₁) dμ_{T₁})`. -/
   bk24_lem226 :
     ∀ (ũ : N → ℝ → ℝ),
       BoundedOnIcc T₁ T₂ ũ →
@@ -307,16 +395,10 @@ structure BK24Lem226LocalChartInput (N : Type*) [MetricSpace N] [MeasurableSpace
             (∫ x, ũ x T₁ * (χ α x * v x T₁) ∂(μ T₁)))
 
 /-- **Lemma 4.2 (`lem:visc-dist`, eq. `(4.3)`):**
-Given `u : N → ℝ → ℝ` satisfying `(i)` bounded, `(ii)` uniform spatial Lipschitz, `(iii)` l.s.c.,
-`(iv)` joint left-continuous in time, and `□_g u ≥ -M₀` (so `ũ(x, t) := u(x, t) + M₀ t` satisfies
-`(v)` `□_g ũ ≥ 0`), this theorem:
-1. **Genuinely defines** `ũ(x, t) := u(x, t) + M₀ * t` and **proves** hypotheses `(i)–(iv)` for `ũ`
-   via `shift_preserves_bounded`, `shift_preserves_spatial_lip`, `shift_preserves_lsc`, and
-   `shift_preserves_joint_left_cont`;
-2. Applies `[BK24, Lemma 2.26]` in each chart `α`, uses actual Bochner & interval integral linearity
-   over the partition of unity `∑_α χ_α = 1` and `∑_α □_g^*(χ_α v) = □_g^* v`;
-3. Subtracts the exact smooth integration-by-parts identity for `t ↦ M₀ t` to prove eq. `(4.3)`:
-   `∫_{T₁}^{T₂} ∫ u □_g^* v dμ_t dt ≥ -(∫ u v dμ_{T₂} - ∫ u v dμ_{T₁}) - M₀ ∫_{T₁}^{T₂} ∫ v dμ_t dt`. -/
+Proves the curved distributional supersolution inequality for `□_g u ≥ -M₀` by shifting
+`ũ(x, t) := u(x, t) + M₀ t`, proving hypotheses `(i)–(iv)` for `ũ`, summing `[BK24, Lem 2.26]`
+across the finite partition of unity `{χ_α}`, and subtracting the smooth integration-by-parts
+identity for `t ↦ M₀ t`. -/
 theorem lem42_distributional_supersol
     {N : Type*} [MetricSpace N] [MeasurableSpace N]
     {ChartIdx : Type*} [Fintype ChartIdx] {T₁ T₂ M₀ : ℝ} {μ : ℝ → Measure N}
@@ -327,7 +409,6 @@ theorem lem42_distributional_supersol
     (hlsc : LscOnIcc T₁ T₂ u)
     (hleft : JointLeftContOnIoc T₁ T₂ u)
     (hvisc_shift : E.viscSuperZero (fun x t => u x t + M₀ * t))
-    -- Integrability of chart & global terms for Bochner / interval integral linearity:
     (hInt_chart_slice : ∀ (α : ChartIdx) (t : ℝ), t ∈ Set.uIcc T₁ T₂ →
       Integrable (fun x => (u x t + M₀ * t) * E.boxStarV_chart α x t) (μ t))
     (hInt_chart_time : ∀ α : ChartIdx,
@@ -348,7 +429,6 @@ theorem lem42_distributional_supersol
       Integrable (fun x => (M₀ * T₂) * E.v x T₂) (μ T₂) ∧
       Integrable (fun x => u x T₁ * E.v x T₁) (μ T₁) ∧
       Integrable (fun x => (M₀ * T₁) * E.v x T₁) (μ T₁))
-    -- Exact smooth integration-by-parts identity for `t ↦ M₀ t` (since `□_g (M₀ t) = M₀`):
     (hSmooth_M0t :
       (∫ t in T₁..T₂, ∫ x, (M₀ * t) * E.boxStarV x t ∂(μ t)) =
         -((∫ x, (M₀ * T₂) * E.v x T₂ ∂(μ T₂)) - (∫ x, (M₀ * T₁) * E.v x T₁ ∂(μ T₁))) +
@@ -357,19 +437,16 @@ theorem lem42_distributional_supersol
       -((∫ x, u x T₂ * E.v x T₂ ∂(μ T₂)) - (∫ x, u x T₁ * E.v x T₁ ∂(μ T₁))) -
       M₀ * (∫ t in T₁..T₂, ∫ x, E.v x t ∂(μ t)) := by
   let ũ : N → ℝ → ℝ := fun x t => u x t + M₀ * t
-  -- Step 1: Genuinely prove hypotheses (i)-(iv) for ũ from u!
   have h1 : BoundedOnIcc T₁ T₂ ũ := shift_preserves_bounded hb
   have h2 : UnifSpatialLipOnIcc T₁ T₂ ũ := shift_preserves_spatial_lip hlip
   have h3 : LscOnIcc T₁ T₂ ũ := shift_preserves_lsc hlsc
   have h4 : JointLeftContOnIoc T₁ T₂ ũ := shift_preserves_joint_left_cont hleft
-  -- Step 2: Sum [BK24, Lemma 2.26] across all charts α
   have hsum :
       ∑ α : ChartIdx, (∫ t in T₁..T₂, ∫ x, ũ x t * E.boxStarV_chart α x t ∂(μ t)) ≥
       ∑ α : ChartIdx,
         -((∫ x, ũ x T₂ * (E.χ α x * E.v x T₂) ∂(μ T₂)) -
           (∫ x, ũ x T₁ * (E.χ α x * E.v x T₁) ∂(μ T₁))) :=
     Finset.sum_le_sum (fun α _ => E.bk24_lem226 ũ h1 h2 h3 h4 hvisc_shift α)
-  -- Helper: finite sum commutes with Bochner and interval integrals (via Finset.induction)
   have hInt_sum_aux : ∀ {s : Finset ChartIdx} {ν : Measure N} {f : ChartIdx → N → ℝ},
       (∀ α ∈ s, Integrable (f α) ν) →
       Integrable (fun x => ∑ α ∈ s, f α x) ν ∧
@@ -377,10 +454,10 @@ theorem lem42_distributional_supersol
     intro s ν f
     classical
     induction s using Finset.induction_on with
-    | empty => intro _; simp [integrable_zero]
+    | empty => intro _; simp
     | insert a s ha ih =>
       intro hI
-      have hIa : Integrable (f a) ν := hI a (Finset.mem_insert_self a s)
+      have hIa := hI a (Finset.mem_insert_self a s)
       have ⟨hIs, hEqs⟩ := ih (fun α hα => hI α (Finset.mem_insert_of_mem hα))
       have hfun : (fun x => ∑ α ∈ insert a s, f α x) = fun x => f a x + ∑ α ∈ s, f α x := by
         ext x; exact Finset.sum_insert ha
@@ -400,7 +477,7 @@ theorem lem42_distributional_supersol
     | empty => intro _; simp [intervalIntegrable_const]
     | insert a s ha ih =>
       intro hI
-      have hIa : IntervalIntegrable (f a) volume T₁ T₂ := hI a (Finset.mem_insert_self a s)
+      have hIa := hI a (Finset.mem_insert_self a s)
       have ⟨hIs, hEqs⟩ := ih (fun α hα => hI α (Finset.mem_insert_of_mem hα))
       have hfun : (fun t => ∑ α ∈ insert a s, f α t) = fun t => f a t + ∑ α ∈ s, f α t := by
         ext t; exact Finset.sum_insert ha
@@ -410,7 +487,6 @@ theorem lem42_distributional_supersol
       (∀ α ∈ s, IntervalIntegrable (f α) volume T₁ T₂) →
       (∫ t in T₁..T₂, ∑ α ∈ s, f α t) = ∑ α ∈ s, ∫ t in T₁..T₂, f α t :=
     fun h => (hIint_sum_aux h).2
-  -- Step 3: Collapse LHS by partition-of-unity linearity (interval + Bochner integrals)
   have hLHS_eq :
       (∑ α : ChartIdx, ∫ t in T₁..T₂, ∫ x, ũ x t * E.boxStarV_chart α x t ∂(μ t)) =
       (∫ t in T₁..T₂, ∫ x, u x t * E.boxStarV x t ∂(μ t)) +
@@ -424,13 +500,10 @@ theorem lem42_distributional_supersol
       rw [← hInt_sum (fun α _ => hInt_chart_slice α t ht)]
       have hpt : (fun x => ∑ α : ChartIdx, ũ x t * E.boxStarV_chart α x t) =
           fun x => u x t * E.boxStarV x t + (M₀ * t) * E.boxStarV x t := by
-        ext x
-        rw [← Finset.mul_sum, E.hBoxStar_sum x t]
-        dsimp [ũ]; ring
+        ext x; rw [← Finset.mul_sum, E.hBoxStar_sum x t]; dsimp [ũ]; ring
       rw [hpt, integral_add (hInt_u_box_slice t ht) (hInt_M0_box_slice t ht)]
     rw [intervalIntegral.integral_congr hslice_eq,
       intervalIntegral.integral_add hInt_u_box_time hInt_M0_box_time]
-  -- Step 4: Collapse RHS boundary terms by partition-of-unity linearity `∑_α χ_α = 1`
   have hBdry_eq : ∀ (s : ℝ)
       (hI1 : ∀ α, Integrable (fun x => ũ x s * (E.χ α x * E.v x s)) (μ s))
       (hI2 : Integrable (fun x => u x s * E.v x s) (μ s))
@@ -461,6 +534,6 @@ theorem lem42_distributional_supersol
   rw [hLHS_eq, hRHS_eq] at hsum
   linarith
 
-end CurvedMCFMult1
+end CurvedMCFMult1.Part2
 
 end
